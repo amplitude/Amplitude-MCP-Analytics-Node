@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AmplitudeMCPAnalytics } from '../../src/client.js';
 import type { AmplitudeEvent } from '../../src/types.js';
+import { expectRawAttribution } from '../client-attribution-assertions.js';
 import { listenFetch } from './http.js';
 import { connectStdio, waitForEvents } from './stdio.js';
 
@@ -46,9 +47,13 @@ describe('v2 stdio', () => {
     expect(types).toContain('[MCP] Session Initialized');
     expect(types).toContain('[MCP] Session Ended');
     expect(types).toContain('[MCP] Tool Call Response');
+    const negotiated = events.find((event) => event.event_type === '[MCP] Session Initialized')
+      ?.event_properties?.['[MCP] Protocol Version'];
+    expect(negotiated).toEqual(expect.stringMatching(/^20\d\d-\d\d-\d\d$/));
     for (const event of events) {
       expect(event.event_properties?.['[MCP] Transport']).toBe('stdio');
       expect(event.event_properties?.['[MCP] Anchor Type']).toBe('process');
+      expectRawAttribution(event.event_properties, 'stdio-client', '1.0.0', undefined, negotiated);
     }
     expect(events[0]?.user_id?.startsWith('process:')).toBe(true);
   }, 20_000);
@@ -78,7 +83,9 @@ describe('v2 Streamable HTTP, legacy era', () => {
     });
 
     const client = new Client({ name: 'legacy-client', version: '3.0.0' });
-    await client.connect(new StreamableHTTPClientTransport(listening.url));
+    await client.connect(new StreamableHTTPClientTransport(listening.url, {
+      requestInit: { headers: { 'user-agent': 'node' } },
+    }));
     await client.callTool({ name: 'ping', arguments: {} });
     await client.close();
 
@@ -89,6 +96,10 @@ describe('v2 Streamable HTTP, legacy era', () => {
     expect(init?.event_properties?.['[MCP] Transport']).toBe('streamable-http');
     expect(init?.event_properties?.['[MCP] Session ID']).not.toBe('no-session');
     const call = events.find((event) => event.event_type === '[MCP] Tool Call Response');
+    expectRawAttribution(
+      call?.event_properties, 'legacy-client', '3.0.0', 'node',
+      init?.event_properties?.['[MCP] Protocol Version'],
+    );
     expect(call?.event_properties?.['[MCP] Transport']).toBe('streamable-http');
     expect(call?.event_properties?.['[MCP] Client Name Source']).toBe('handshake');
     expect(call?.user_id).toBe('legacy-user');
@@ -114,11 +125,17 @@ describe('v2 Streamable HTTP, legacy era', () => {
     });
 
     const client = new Client({ name: 'legacy-client', version: '3.0.0' });
-    await client.connect(new StreamableHTTPClientTransport(listening.url));
+    await client.connect(new StreamableHTTPClientTransport(listening.url, {
+      requestInit: { headers: { 'user-agent': 'node' } },
+    }));
     await client.callTool({ name: 'ping', arguments: {} });
     await client.close();
 
     const call = events.find((event) => event.event_type === '[MCP] Tool Call Response');
+    const init = events.find((event) => event.event_type === '[MCP] Session Initialized');
+    const protocol = init?.event_properties?.['[MCP] Protocol Version'];
+    expect(protocol).toEqual(expect.stringMatching(/^2025-/));
+    expectRawAttribution(call?.event_properties, 'unknown', undefined, 'node', protocol);
     expect(call?.event_properties).toMatchObject({
       '[MCP] Transport': 'streamable-http',
       '[MCP] Tool Name': 'ping',
@@ -132,6 +149,8 @@ describe('v2 Streamable HTTP, legacy era', () => {
 describe('v2 createMcpHandler on 2026-07-28', () => {
   it('reads the envelope, stays aggregate-capable, and does not cross-attribute', async () => {
     const events: AmplitudeEvent[] = [];
+    const wireMethods: string[] = [];
+    const versions = { alpha: '8.0.0', beta: '9.0.0' };
     const sdk = analytics(events);
     const resolveIdentity = (authInfo: Record<string, unknown> | undefined) => {
       const clientId = authInfo?.clientId;
@@ -157,8 +176,13 @@ describe('v2 createMcpHandler on 2026-07-28', () => {
       },
       { responseMode: 'json' },
     );
-    const listening = await listenFetch((request) => {
+    const listening = await listenFetch(async (request) => {
       const clientId = request.headers.get('x-oauth-client-id');
+      if (request.method === 'POST') {
+        const message = await request.clone().json();
+        wireMethods.push(message.method);
+        expect(request.headers.has('mcp-session-id')).toBe(false);
+      }
       return handler.fetch(
         request,
         clientId == null ? undefined : { authInfo: { token: 'token', clientId, scopes: [] } },
@@ -169,38 +193,71 @@ describe('v2 createMcpHandler on 2026-07-28', () => {
       await handler.close();
     });
 
-    const connect = async (clientId: string) => {
+    const connect = async (clientId: keyof typeof versions) => {
       const client = new Client(
-        { name: `host-${clientId}`, version: '8.0.0' },
+        { name: `host-${clientId}`, version: versions[clientId] },
         { versionNegotiation: { mode: { pin: '2026-07-28' } } },
       );
       await client.connect(
         new StreamableHTTPClientTransport(listening.url, {
-          requestInit: { headers: { 'x-oauth-client-id': clientId } },
+          requestInit: { headers: { 'x-oauth-client-id': clientId, 'user-agent': 'node' } },
         }),
       );
       return client;
     };
 
     const [alpha, beta] = await Promise.all([connect('alpha'), connect('beta')]);
+    const callWithoutIdentity = async () => {
+      const response = await fetch(listening.url, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json, text/event-stream',
+          'content-type': 'application/json',
+          'mcp-protocol-version': '2026-07-28',
+          'mcp-method': 'tools/call',
+          'mcp-name': 'ping',
+          'user-agent': 'node',
+          'x-oauth-client-id': 'omitted',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+            name: 'ping', arguments: {}, _meta: {
+              'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+              'io.modelcontextprotocol/clientCapabilities': {},
+            },
+          },
+        }),
+      });
+      const result = await response.json();
+      expect(response.ok, JSON.stringify(result)).toBe(true);
+      expect(response.headers.has('mcp-session-id')).toBe(false);
+      expect(result).toMatchObject({ result: { content: [{ type: 'text', text: 'pong' }] } });
+    };
     await Promise.all([
       alpha.callTool({ name: 'ping', arguments: {} }),
       beta.callTool({ name: 'ping', arguments: {} }),
+      callWithoutIdentity(),
     ]);
     await alpha.close();
     await beta.close();
 
+    expect(wireMethods).not.toContain('initialize');
     expect(typesOf(events)).not.toContain('[MCP] Session Initialized');
     expect(typesOf(events)).not.toContain('[MCP] Session Ended');
 
     const calls = events.filter((event) => event.event_type === '[MCP] Tool Call Response');
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
+    const omitted = calls.find((event) => event.user_id === 'user-omitted');
+    expectRawAttribution(omitted?.event_properties, 'unknown', undefined, 'node', '2026-07-28');
     const byUser = new Map(
-      calls.flatMap((event) => (event.user_id == null ? [] : [[event.user_id, event] as const])),
+      calls.filter((event) => event !== omitted)
+        .flatMap((event) => (event.user_id == null ? [] : [[event.user_id, event] as const])),
     );
     expect([...byUser.keys()].sort()).toEqual(['user-alpha', 'user-beta']);
     for (const [userId, event] of byUser) {
       const clientId = userId.slice('user-'.length);
+      const version = clientId === 'alpha' ? versions.alpha : versions.beta;
+      expectRawAttribution(event.event_properties, `host-${clientId}`, version, 'node', '2026-07-28');
       expect(event.event_properties).toMatchObject({
         '[MCP] Client Name': `host-${clientId}`,
         '[MCP] Client Name Source': 'request-metadata',
