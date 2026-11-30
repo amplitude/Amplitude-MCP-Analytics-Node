@@ -34,6 +34,27 @@ function typesOf(events: AmplitudeEvent[]): string[] {
 }
 
 describe('v2 stdio', () => {
+  it('reads per-request identity without a legacy session', async () => {
+    const session = await connectStdio('v2-modern');
+    closers.push(session.close);
+    expect(await session.client.callTool({ name: 'ping', arguments: {} })).toMatchObject({
+      content: [{ type: 'text', text: 'pong' }],
+    });
+    await session.client.close();
+    const events = await waitForEvents(session.events, (found) =>
+      found.some((event) => event.event_type === '[MCP] Tool Call Response'),
+    );
+    expect(typesOf(events)).not.toContain('[MCP] Session Initialized');
+    expect(typesOf(events)).not.toContain('[MCP] Session Ended');
+    const calls = events.filter((event) => event.event_type === '[MCP] Tool Call Response');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.event_properties).toMatchObject({
+      '[MCP] Transport': 'stdio',
+      '[MCP] Client Name Source': 'request-metadata',
+    });
+    expectRawAttribution(calls[0]?.event_properties, 'stdio-client', '1.0.0', undefined, '2026-07-28');
+  }, 20_000);
+
   it('anchors the session to the process and emits session events', async () => {
     const session = await connectStdio('v2');
     closers.push(session.close);
