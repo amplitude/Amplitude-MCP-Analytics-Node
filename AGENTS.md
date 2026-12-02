@@ -94,7 +94,7 @@ on. See `VENDORED.md` for the full policy and inventory. Rules:
   server installs the line it already uses, and a required peer on either
   package would make the other line fail to install. The v1 floor is
   **1.14.0**, the earliest release exposing both `RequestHandlerExtra._meta`
-  and `.requestInfo`. The v1 **dev dependency is pinned to 1.31.0**, not that
+  and `.requestInfo`. The v1 **dev dependency is pinned to 1.32.0**, not that
   floor; the `sdk-compat` job is what installs the floor and typechecks
   against it. The v2 dev dependencies (`server` and `client`) are pinned to
   **2.4.0**. Zod 4 is the `zod4` alias (`npm:zod@^4.2.0`); the `zod` dev
