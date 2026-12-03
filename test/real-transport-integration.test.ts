@@ -31,6 +31,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { AmplitudeMCPAnalytics } from '../src/client.js';
 import { MCPAnalyticsConfig } from '../src/config.js';
 import type { AmplitudeEvent } from '../src/types.js';
+import { expectRawAttribution } from './client-attribution-assertions.js';
 
 const only = (events: AmplitudeEvent[], type: string) =>
   events.filter((e) => e.event_type === type);
@@ -109,15 +110,26 @@ async function statelessHarness(): Promise<Harness> {
   };
 }
 
-/** Session-bearing: one transport, reused across requests by `Mcp-Session-Id`. */
+/** Session-bearing: one transport per session, reused by `Mcp-Session-Id`. */
 async function sessionHarness(): Promise<Harness> {
   const events: AmplitudeEvent[] = [];
-  let transport: StreamableHTTPServerTransport | undefined;
+  const transports = new Map<string, StreamableHTTPServerTransport>();
   const { http, url } = await listen((req, res) => {
     const start = async (): Promise<void> => {
-      if (transport == null) {
-        transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() });
+      const sessionId = req.headers['mcp-session-id'];
+      let transport: StreamableHTTPServerTransport;
+      if (typeof sessionId === 'string') {
+        const existing = transports.get(sessionId);
+        if (existing == null) {
+          res.writeHead(404).end();
+          return;
+        }
+        transport = existing;
+      } else {
+        const id = randomUUID();
+        transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => id });
         await buildServer(events).connect(transport);
+        transports.set(id, transport);
       }
       await transport.handleRequest(req, res);
     };
@@ -129,7 +141,7 @@ async function sessionHarness(): Promise<Harness> {
     url,
     events,
     close: async () => {
-      await transport?.close();
+      await Promise.all([...transports.values()].map((transport) => transport.close()));
       await new Promise<void>((resolve) => http.close(() => resolve()));
     },
   };
@@ -198,6 +210,37 @@ describe('real Streamable HTTP transport — stateless', () => {
 });
 
 describe('real Streamable HTTP transport — session-bearing', () => {
+  it('keeps handshake identity isolated across concurrent sessions', async () => {
+    const h = await sessionHarness();
+    cleanup.push(h.close);
+    const clients = [
+      { name: 'codex-mcp-client', version: '0.167.0', userAgent: 'codex-mcp-client/0.167.0' },
+      { name: 'Cursor', version: '1.0.0', userAgent: 'Cursor/1.0.0' },
+    ];
+    await Promise.all(clients.map(async ({ name, version, userAgent }) => {
+      const client = new Client({ name, version });
+      const transport = new StreamableHTTPClientTransport(h.url, {
+        requestInit: { headers: { 'user-agent': userAgent } },
+      });
+      try {
+        await client.connect(transport);
+        await client.callTool({ name: 'ping', arguments: {} });
+        expect(transport.sessionId).toBeDefined();
+        const sessionProps = only(h.events, '[MCP] Session Initialized')
+          .map(propsOf).find((props) => props['[MCP] Session ID'] === transport.sessionId);
+        const calls = only(h.events, '[MCP] Tool Call Response')
+          .map(propsOf).filter((props) => props['[MCP] Session ID'] === transport.sessionId);
+        const protocol = sessionProps?.['[MCP] Protocol Version'];
+        expect(protocol).toEqual(expect.stringMatching(/^2025-/));
+        expect(calls).toHaveLength(1);
+        expectRawAttribution(calls[0], name, version, userAgent, protocol);
+      } finally {
+        await client.close();
+      }
+    }));
+    expect(only(h.events, '[MCP] Tool Call Response')).toHaveLength(2);
+  });
+
   it('anchors on the transport session id and reports a session duration', async () => {
     const h = await sessionHarness();
     cleanup.push(h.close);
@@ -279,11 +322,17 @@ it.each([
   expect(call.ok).toBe(true);
   await call.text();
   const props = propsOf(only(h.events, '[MCP] Tool Call Response')[0]);
+  expectRawAttribution(
+    propsOf(only(h.events, '[MCP] Session Initialized')[0]),
+    'cursor-vscode', '1.0.0', 'claude-code/2.1.311 (sdk-cli)', negotiated,
+  );
   if (persists) {
+    expectRawAttribution(props, 'cursor-vscode', '1.0.0', 'claude-code/2.1.311 (sdk-cli)', negotiated);
     expect(props['[MCP] Protocol Version']).toBe(negotiated);
     expect(props['[MCP] Client Name Source']).toBe('handshake');
     expect(props['[MCP] Client Family']).toBe('cursor');
   } else {
+    expectRawAttribution(props, 'unknown', undefined, 'claude-code/2.1.311 (sdk-cli)');
     expect(props).not.toHaveProperty('[MCP] Protocol Version');
     expect(props).toMatchObject({
       '[MCP] Client Name': 'unknown',
@@ -301,4 +350,27 @@ it.each([
     expect(ended['[MCP] Protocol Version']).toBe(negotiated);
     expect(ended).not.toHaveProperty('[MCP] User Agent');
   }
+});
+
+it('serves a legacy tool call with no initialize or HTTP session', async () => {
+  const h = await statelessHarness();
+  cleanup.push(h.close);
+  const response = await fetch(h.url, {
+    method: 'POST',
+    headers: {
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+      'user-agent': 'undici',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ping', arguments: {} },
+    }),
+  });
+  expect(response.ok).toBe(true);
+  expect(response.headers.has('mcp-session-id')).toBe(false);
+  expect(await response.text()).toContain('pong');
+  expect(only(h.events, '[MCP] Session Initialized')).toHaveLength(0);
+  const calls = only(h.events, '[MCP] Tool Call Response');
+  expect(calls).toHaveLength(1);
+  expectRawAttribution(calls[0]?.event_properties, 'unknown', undefined, 'undici');
 });

@@ -115,6 +115,7 @@
   },
   {
     "case": "Codex reported by a bundled desktop client",
+    "protocolVersion": "2026-07-28",
     "client": {
       "name": "codex-mcp-client",
       "version": "0.167.0-alpha.4.1"
@@ -122,6 +123,7 @@
     "expected": {
       "[MCP] Client Name": "codex-mcp-client",
       "[MCP] Client Version": "0.167.0-alpha.4.1",
+      "[MCP] Protocol Version": "2026-07-28",
       "[MCP] Client Name Source": "host",
       "[MCP] Client Family": "codex",
       "[MCP] Client Family Source": "client-name"
