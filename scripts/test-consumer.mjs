@@ -116,7 +116,7 @@ const fixtures = (tarball) => [
       '@amplitude/mcp-analytics': `file:${tarball}`,
       '@amplitude/analytics-node': '1.3.5',
       '@modelcontextprotocol/sdk': '1.31.0',
-      zod: '3.25.76',
+      zod: '4.2.0',
     },
   },
   {
@@ -139,7 +139,7 @@ const fixtures = (tarball) => [
       '@modelcontextprotocol/sdk': '1.31.0',
       '@modelcontextprotocol/server': '2.4.0',
       '@modelcontextprotocol/client': '2.4.0',
-      zod: '3.25.76',
+      zod: '4.2.0',
     },
   },
 ];

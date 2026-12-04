@@ -6,7 +6,7 @@
  */
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
-import { z } from 'zod4';
+import { z } from 'zod';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AmplitudeMCPAnalytics } from '../src/client.js';
 import type { AmplitudeEvent } from '../src/types.js';

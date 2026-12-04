@@ -39,15 +39,19 @@ jobs:
   # changed how `McpServer` reports a failed `tools/call`: through 1.20 it threw
   # an McpError, from 1.21 it returns an in-band `isError` result. Testing only
   # the pinned devDependency leaves whichever side it is not on uncovered — which
-  # is how `[MCP] Tool Call Rejected` silently stopped firing. Pin one version
-  # per side and run the suite against both.
+  # is how `[MCP] Tool Call Rejected` silently stopped firing.
+  #
+  # The suite uses Zod 4 only, and SDKs before 1.23.0 depend on Zod 3 and
+  # cannot validate Zod 4 schemas, so the real-SDK arms start at 1.24.3. The
+  # pre-1.21 throw path is covered by the hand-rolled server in
+  # `tool-call-rejected.test.ts`.
   sdk-compat:
     name: SDK compat (@modelcontextprotocol/sdk ${{ matrix.sdk-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        sdk-version: ['1.14.0', '1.20.0', '1.21.0', '1.32.2']
+        sdk-version: ['1.24.3', '1.32.2']
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
