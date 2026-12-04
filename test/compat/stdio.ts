@@ -11,7 +11,7 @@ const FIXTURE = join(import.meta.dirname, 'fixtures', 'stdio-server.ts');
 const REGISTER = join(import.meta.dirname, 'stdio-register.mjs');
 const ENTRY = join(import.meta.dirname, 'stdio-entry.mjs');
 
-export type StdioLine = 'v1' | 'v2';
+export type StdioLine = 'v1' | 'v2' | 'v2-modern';
 
 export interface StdioSession {
   client: {
@@ -58,7 +58,7 @@ export async function connectStdio(line: StdioLine): Promise<StdioSession> {
     args: ['--disable-warning=ExperimentalWarning', '--import', REGISTER, ENTRY],
     env: {
       PATH: process.env.PATH ?? '',
-      MCP_SDK_LINE: line,
+      MCP_SDK_LINE: line === 'v1' ? 'v1' : 'v2',
       MCP_STDIO_FIXTURE: FIXTURE,
       MCP_EVENTS_FILE: eventsFile,
     },
@@ -70,7 +70,13 @@ export async function connectStdio(line: StdioLine): Promise<StdioSession> {
   // assignable to each other.
   const connected = line === 'v1'
     ? await connectClient(new V1Client({ name: 'stdio-client', version: '1.0.0' }), new V1Stdio(parameters))
-    : await connectClient(new V2Client({ name: 'stdio-client', version: '1.0.0' }), new V2Stdio(parameters));
+    : await connectClient(
+        new V2Client(
+          { name: 'stdio-client', version: '1.0.0' },
+          line === 'v2-modern' ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : undefined,
+        ),
+        new V2Stdio(parameters),
+      );
 
   const client: StdioSession['client'] = {
     callTool: (params) => connected.client.callTool(params),

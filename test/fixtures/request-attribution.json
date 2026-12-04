@@ -1,0 +1,79 @@
+[
+  {
+    "case": "synthetic namespaced metadata with captured Codex identity",
+    "meta": {
+      "io.modelcontextprotocol/clientInfo": {"name": "codex-mcp-client", "version": "0.167.0"},
+      "io.modelcontextprotocol/protocolVersion": "2025-11-25"
+    },
+    "headers": {"user-agent": "codex-mcp-client/0.167.0"},
+    "expected": {
+      "[MCP] Client Name": "codex-mcp-client",
+      "[MCP] Client Version": "0.167.0",
+      "[MCP] User Agent": "codex-mcp-client/0.167.0",
+      "[MCP] Protocol Version": "2025-11-25"
+    }
+  },
+  {
+    "case": "synthetic compatibility metadata with captured Cursor identity",
+    "meta": {
+      "clientInfo": {"name": "Cursor", "version": "1.0.0"},
+      "protocolVersion": "2025-06-18"
+    },
+    "headers": {"user-agent": "Cursor/1.0.0"},
+    "expected": {
+      "[MCP] Client Name": "Cursor",
+      "[MCP] Client Version": "1.0.0",
+      "[MCP] User Agent": "Cursor/1.0.0",
+      "[MCP] Protocol Version": "2025-06-18"
+    }
+  },
+  {
+    "case": "explicit host resolver",
+    "host": {"name": "example-client", "version": "4.0.0"},
+    "headers": {"mcp-protocol-version": "2025-11-25"},
+    "expected": {
+      "[MCP] Client Name": "example-client",
+      "[MCP] Client Version": "4.0.0",
+      "[MCP] Protocol Version": "2025-11-25"
+    }
+  },
+  {
+    "case": "Claude web branded User Agent only",
+    "headers": {"user-agent": "Claude-User"},
+    "expected": {"[MCP] Client Name": "unknown", "[MCP] User Agent": "Claude-User"}
+  },
+  {
+    "case": "ChatGPT connector branded User Agent only",
+    "headers": {"user-agent": "openai-mcp/1.0.0"},
+    "expected": {"[MCP] Client Name": "unknown", "[MCP] User Agent": "openai-mcp/1.0.0"}
+  },
+  {
+    "case": "generic undici User Agent only",
+    "headers": {"user-agent": "undici"},
+    "expected": {"[MCP] Client Name": "unknown", "[MCP] User Agent": "undici"}
+  },
+  {
+    "case": "generic node User Agent only",
+    "headers": {"user-agent": "node"},
+    "expected": {"[MCP] Client Name": "unknown", "[MCP] User Agent": "node"}
+  },
+  {
+    "case": "generic python-httpx User Agent only",
+    "headers": {"user-agent": "python-httpx/0.28.1"},
+    "expected": {"[MCP] Client Name": "unknown", "[MCP] User Agent": "python-httpx/0.28.1"}
+  },
+  {
+    "case": "malformed metadata and blank headers",
+    "meta": {
+      "io.modelcontextprotocol/clientInfo": {"name": 123, "version": " "},
+      "io.modelcontextprotocol/protocolVersion": 123,
+      "clientInfo": ["Cursor"]
+    },
+    "headers": {"user-agent": " ", "mcp-protocol-version": " "},
+    "expected": {"[MCP] Client Name": "unknown"}
+  },
+  {
+    "case": "no signals",
+    "expected": {"[MCP] Client Name": "unknown"}
+  }
+]
