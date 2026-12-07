@@ -8,8 +8,7 @@ import { InMemoryTransport as V1Memory } from '@modelcontextprotocol/sdk/inMemor
 import { McpServer as V1Server } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client as V2Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport as V2Memory, McpServer as V2Server } from '@modelcontextprotocol/server';
-import { z as z3 } from 'zod';
-import { z as z4 } from 'zod4';
+import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { AmplitudeMCPAnalytics } from '../../src/client.js';
 import { MCPAnalyticsConfig } from '../../src/config.js';
@@ -35,10 +34,7 @@ const UNSTABLE = new Set([
   '[MCP] Protocol Version',
 ]);
 
-interface ToolSchema {
-  v1: Record<string, z3.ZodTypeAny>;
-  v2: Record<string, z4.ZodTypeAny>;
-}
+type ToolSchema = Record<string, z.ZodTypeAny>;
 
 interface DrivenClient {
   callTool: (params: {
@@ -79,7 +75,7 @@ function open(line: Line, config?: MCPAnalyticsConfig, instrument?: { resolveIde
       if (line === 'v1') {
         const registered = (server as V1Server).registerTool(
           name,
-          schema == null ? { description: name } : { description: name, inputSchema: schema.v1 },
+          schema == null ? { description: name } : { description: name, inputSchema: schema },
           wrapped,
         );
         if (disable) registered.disable();
@@ -87,7 +83,7 @@ function open(line: Line, config?: MCPAnalyticsConfig, instrument?: { resolveIde
       }
       const registered = (server as V2Server).registerTool(
         name,
-        schema == null ? { description: name } : { description: name, inputSchema: schema.v2 },
+        schema == null ? { description: name } : { description: name, inputSchema: schema },
         wrapped,
       );
       if (disable) registered.disable();
@@ -122,10 +118,7 @@ function project(events: AmplitudeEvent[]) {
     }));
 }
 
-const echoSchema: ToolSchema = {
-  v1: { text: z3.string() },
-  v2: { text: z4.string() },
-};
+const echoSchema: ToolSchema = { text: z.string() };
 
 const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
 
