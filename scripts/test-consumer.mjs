@@ -1,6 +1,6 @@
 /**
- * Pack this package and install it into three throwaway projects with strict
- * peer dependencies: v1 only, v2 only, and both. Each project typechecks a
+ * Pack this package and install it into throwaway projects with strict peer
+ * dependencies: v1 only, v2 only, both, and legacy v1 SDKs with Zod 3. Each project typechecks a
  * consumer that calls instrumentServer, instrumentTool, and
  * registerFeedbackTool, then runs an in-memory round-trip.
  *
@@ -34,7 +34,7 @@ const installEnv = { ...process.env };
 delete installEnv.CI;
 delete installEnv.npm_config_frozen_lockfile;
 
-function roundTrip(prefix, serverName, clientName, memoryName) {
+function roundTrip(prefix, serverName, clientName, memoryName, legacy = false) {
   return `
 async function roundTrip${prefix}() {
   const events: Array<{ event_type: string }> = [];
@@ -47,17 +47,28 @@ async function roundTrip${prefix}() {
   analytics.instrumentServer(server);
   server.registerTool(
     'ping',
-    { description: 'ping' },
+    { description: 'ping'${legacy ? ', inputSchema: { message: z.string() }' : ''} },
     analytics.instrumentTool(async () => ({ content: [{ type: 'text' as const, text: 'pong' }] }), { name: 'ping' }),
   );
   analytics.registerFeedbackTool(server);
   const [clientTransport, serverTransport] = ${memoryName}.createLinkedPair();
   const client = new ${clientName}({ name: 'consumer-client', version: '1.0.0' });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  await client.callTool({ name: 'ping', arguments: {} });
+  await client.callTool({ name: 'ping', arguments: ${legacy ? "{ message: 'hello' }" : '{}'} });
   if (!events.some((event) => event.event_type === '[MCP] Tool Call Response')) {
     throw new Error('${prefix} consumer recorded no [MCP] Tool Call Response');
+  }${legacy ? `
+  const feedback = await client.callTool({ name: 'submit_feedback', arguments: { helpful: true } });
+  if (feedback.isError || !events.some((event) => event.event_type === '[MCP] Feedback Submitted')) {
+    throw new Error('Legacy consumer failed to submit feedback with Zod 3');
   }
+  const rejected = await client.callTool({ name: 'ping', arguments: { message: 123 } }).then(
+    (result) => result.isError === true,
+    (error: unknown) => error instanceof McpError && error.code === ErrorCode.InvalidParams,
+  );
+  if (!rejected || !events.some((event) => event.event_type === '[MCP] Tool Call Rejected')) {
+    throw new Error('Legacy consumer did not track the Zod 3 input rejection');
+  }` : ''}
   await client.close();
   await server.close();
 }
@@ -84,6 +95,12 @@ import { McpServer as V1Server } from '@modelcontextprotocol/sdk/server/mcp.js';
 const V1_SOURCE = `${V1_IMPORTS}${roundTrip('V1', 'V1Server', 'V1Client', 'V1Memory')}\nawait roundTripV1();\n`;
 const V2_SOURCE = `${V2_IMPORTS}${roundTrip('V2', 'V2Server', 'V2Client', 'V2Memory')}\nawait roundTripV2();\n`;
 const BOTH_SOURCE = `${BOTH_IMPORTS}${roundTrip('V1', 'V1Server', 'V1Client', 'V1Memory')}${roundTrip('V2', 'V2Server', 'V2Client', 'V2Memory')}\nawait roundTripV1();\nawait roundTripV2();\n`;
+const LEGACY_SOURCE = `${V1_IMPORTS}
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
+${roundTrip('V1', 'V1Server', 'V1Client', 'V1Memory', true)}
+await roundTripV1();
+`;
 
 
 const TSCONFIG = {
@@ -116,7 +133,7 @@ const fixtures = (tarball) => [
       '@amplitude/mcp-analytics': `file:${tarball}`,
       '@amplitude/analytics-node': '1.3.5',
       '@modelcontextprotocol/sdk': '1.31.0',
-      zod: '4.2.0',
+      zod: '4.6.7',
     },
   },
   {
@@ -127,7 +144,7 @@ const fixtures = (tarball) => [
       '@amplitude/analytics-node': '1.3.5',
       '@modelcontextprotocol/server': '2.4.0',
       '@modelcontextprotocol/client': '2.4.0',
-      zod: '4.2.0',
+      zod: '4.6.7',
     },
   },
   {
@@ -139,9 +156,19 @@ const fixtures = (tarball) => [
       '@modelcontextprotocol/sdk': '1.31.0',
       '@modelcontextprotocol/server': '2.4.0',
       '@modelcontextprotocol/client': '2.4.0',
-      zod: '4.2.0',
+      zod: '4.6.7',
     },
   },
+  ...['1.14.0', '1.20.0', '1.21.0'].map((version) => ({
+    name: `v1-${version}-zod3`,
+    source: LEGACY_SOURCE,
+    dependencies: {
+      '@amplitude/mcp-analytics': `file:${tarball}`,
+      '@amplitude/analytics-node': '1.3.5',
+      '@modelcontextprotocol/sdk': version,
+      zod: '3.25.76',
+    },
+  })),
 ];
 
 try {

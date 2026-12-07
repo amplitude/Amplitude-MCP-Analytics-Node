@@ -97,9 +97,9 @@ on. See `VENDORED.md` for the full policy and inventory. Rules:
   and `.requestInfo`. The v1 **dev dependency is pinned to 1.31.0**, not that
   floor. The v2 dev dependencies (`server` and `client`) are pinned to
   **2.4.0**. The `zod` dev dependency is pinned to **4.6.7** and both lines'
-  tests use it. Zod 3 stays in the peer range but is not tested, and neither
-  are v1 SDKs before 1.23.0, which only work with Zod 3: the `sdk-compat` job
-  starts at 1.24.3.
+  tests use it. The `sdk-compat` job starts at 1.24.3. The packed consumer
+  job typechecks and runs real v1 SDKs 1.14.0, 1.20.0, and 1.21.0 with
+  Zod 3.25.76 installed in temporary projects, not in the repository lockfile.
   Raising either floor is a deliberate, documented change.
 
 ## mcp-server migration (stateless transport)

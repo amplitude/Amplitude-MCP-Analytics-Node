@@ -41,10 +41,9 @@ jobs:
   # the pinned devDependency leaves whichever side it is not on uncovered — which
   # is how `[MCP] Tool Call Rejected` silently stopped firing.
   #
-  # The suite uses Zod 4 only, and SDKs before 1.23.0 depend on Zod 3 and
-  # cannot validate Zod 4 schemas, so the real-SDK arms start at 1.24.3. The
-  # pre-1.21 throw path is covered by the hand-rolled server in
-  # `tool-call-rejected.test.ts`.
+  # The full suite uses Zod 4, so these arms start at 1.24.3. The packed
+  # consumer job below exercises older SDKs, including the pre-1.21 throw
+  # path, with Zod 3 installed only in temporary projects.
   sdk-compat:
     name: SDK compat (@modelcontextprotocol/sdk ${{ matrix.sdk-version }})
     runs-on: ubuntu-latest
@@ -140,7 +139,7 @@ jobs:
   # The unit suite aliases this package to src, so it never installs the
   # published tarball or checks that a v2-only project can omit the v1 SDK.
   consumer-smoke:
-    name: Packed consumer (v1, v2, both)
+    name: Packed consumer (v1, v2, both, legacy v1)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
