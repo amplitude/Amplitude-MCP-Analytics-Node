@@ -11,8 +11,9 @@
  *   - through 1.20 the `tools/call` handler threw an `McpError`
  *   - from 1.21 it returns an in-band `isError` result for the same failures
  *
- * Every assertion below is therefore written to be version-independent. A run
- * against a single SDK proves one arm; the CI `sdk-compat` job covers the other.
+ * Every assertion below is therefore written to be version-independent. The
+ * suite runs on Zod 4, which SDKs before 1.23 cannot validate, so CI exercises
+ * the >= 1.21 arm here and the sibling fake covers the pre-1.21 one.
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';

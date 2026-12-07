@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/server';
-import { z } from 'zod4';
+import { z } from 'zod';
 import { FEEDBACK_TOOL_INSTRUCTIONS } from '../../../src/index.js';
 import { PLAYGROUND_SERVER_NAME, type Playground } from '../server.js';
 
