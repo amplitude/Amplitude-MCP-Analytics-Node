@@ -2,6 +2,13 @@
 
 Entries through 0.5.2 were backfilled from the GitHub releases. Later entries are generated from Conventional Commits.
 
+## [0.11.0](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/compare/v0.10.0...v0.11.0) (2026-12-08)
+
+
+### Features
+
+* **playground:** add sanitized capture harness for client attribution ([#70](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/issues/70)) ([b85dc24](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/commit/b85dc247ac7ce43ef7b5dc3018fdfca6908cac9d))
+
 ## [0.10.0](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/compare/v0.9.0...v0.10.0) (2026-11-24)
 
 
