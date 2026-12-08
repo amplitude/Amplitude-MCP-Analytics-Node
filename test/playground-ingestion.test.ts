@@ -11,10 +11,24 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { logStdioMessages, openRequestLog, type McpRequestRecord } from '../examples/playground/request-log.js';
 import { LOCAL_API_KEY } from '../examples/playground/server.js';
 import { startPlaygroundHttp, type RunningPlaygroundHttp } from '../examples/playground/http.js';
+
+const { serverConstructed } = vi.hoisted(() => ({ serverConstructed: vi.fn() }));
+vi.mock(import('@modelcontextprotocol/sdk/server/mcp.js'), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    McpServer: class extends actual.McpServer {
+      constructor(...args: ConstructorParameters<typeof actual.McpServer>) {
+        super(...args);
+        serverConstructed(...args);
+      }
+    },
+  };
+});
 
 interface IngestionBatch {
   api_key?: string;
@@ -45,7 +59,12 @@ describe('playground ingestion sink', () => {
     running = await startPlaygroundHttp({ port: 0, logPath, requestLogPath, delivery: 'sink' });
 
     client = new Client({ name: 'playground-test', version: '1.0.0' });
+    serverConstructed.mockClear();
     await client.connect(new StreamableHTTPClientTransport(running.url));
+    expect(serverConstructed).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'amplitude-playground' }),
+      expect.objectContaining({ maxToolInputElements: 100 }),
+    );
     const result = await client.callTool({
       name: 'echo',
       arguments: { message: 'hello', rationale: 'checking the sink' },

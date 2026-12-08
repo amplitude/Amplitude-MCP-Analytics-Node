@@ -14,6 +14,7 @@ export const LOCAL_API_KEY = 'local-test-key';
 
 const FLUSH_QUEUE_SIZE = 1;
 const FLUSH_INTERVAL_MILLIS = 1000;
+const MAX_TOOL_INPUT_ELEMENTS = 100;
 
 export interface PlaygroundOptions {
   /**
@@ -101,14 +102,16 @@ export async function createPlayground(options: PlaygroundOptions = {}): Promise
   });
 
   const createServer = (): McpServer => {
+    const serverOptions = {
+      maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
+      instructions: [
+        'Local playground for Amplitude MCP analytics. echo returns the message you pass and, when you include rationale, records why you called it. whoami records a fixed playground user id. Neither tool does any other work.',
+        FEEDBACK_TOOL_INSTRUCTIONS,
+      ].join('\n\n'),
+    };
     const server = new McpServer(
       { name: PLAYGROUND_SERVER_NAME, version: packageVersion() },
-      {
-        instructions: [
-          'Local playground for Amplitude MCP analytics. echo returns the message you pass and, when you include rationale, records why you called it. whoami records a fixed playground user id. Neither tool does any other work.',
-          FEEDBACK_TOOL_INSTRUCTIONS,
-        ].join('\n\n'),
-      },
+      serverOptions,
     );
 
     server.tool(
