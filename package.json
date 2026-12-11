@@ -89,6 +89,10 @@
     }
   },
   "pnpm": {
+    "overrides": {
+      "cross-spawn": "7.1.2",
+      "vite": "7.3.8"
+    },
     "onlyBuiltDependencies": [
       "@biomejs/biome",
       "esbuild"
