@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { AmplitudeMCPAnalytics } from '../src/client.js';
+import { sessionIdDigest } from '../src/core/identity.js';
 import { MCPAnalyticsConfig } from '../src/config.js';
 import type { McpExtra, ServerRequestHandler } from '../src/core/mcp.js';
 import type { AmplitudeEvent } from '../src/types.js';
@@ -321,7 +322,7 @@ describe('per-server scope — server events', () => {
     expect(initialized[0]?.user_id).toBe('alice@example.com');
     expect(ended).toHaveLength(1);
     expect(ended[0]?.user_id).toBe('alice@example.com');
-    expect(ended[0]?.event_properties?.['[MCP] Session ID']).toBe('sess-a');
+    expect(ended[0]?.event_properties?.['[MCP] Session ID']).toBe(sessionIdDigest('sess-a'));
   });
 });
 
@@ -348,7 +349,7 @@ describe('per-server scope — widened instrumentServer opts', () => {
       '[MCP] Client Name': 'Cursor',
       '[MCP] Client Version': '2.0.0',
       '[MCP] User Agent': 'cursor/2.0.0',
-      '[MCP] Session ID': 'sess-host-managed',
+      '[MCP] Session ID': sessionIdDigest('sess-host-managed'),
       '[MCP] Anchor Type': 'session-id',
       '[MCP] Protocol Version': '2025-11-25',
     });
@@ -381,7 +382,7 @@ describe('per-server scope — widened instrumentServer opts', () => {
       '[MCP] Client Name': 'claude',
       '[MCP] Client Version': '9.9.0',
       '[MCP] User Agent': 'claude/9.9',
-      '[MCP] Session ID': 'sess-transport',
+      '[MCP] Session ID': sessionIdDigest('sess-transport'),
       '[MCP] Protocol Version': '2026-07-28',
     });
   });

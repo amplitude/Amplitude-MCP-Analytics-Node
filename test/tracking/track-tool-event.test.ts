@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createToolContext } from '../../src/context/index.js';
+import { sessionIdDigest } from '../../src/core/identity.js';
 import { trackToolEvent } from '../../src/tracking/track-tool-event.js';
 import type { AmplitudeClientLike, AmplitudeEvent } from '../../src/types.js';
 
@@ -44,7 +45,7 @@ describe('trackToolEvent', () => {
     expect(event?.groups).toEqual({ 'org id': '36958' });
     expect(event?.event_properties).toMatchObject({
       // server-scope inherited
-      '[MCP] Session ID': 'sess-1',
+      '[MCP] Session ID': sessionIdDigest('sess-1'),
       '[MCP] Server Name': 'my-server',
       // tool-scope added
       '[MCP] Tool Name': 'search_docs',

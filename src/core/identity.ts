@@ -42,8 +42,10 @@ const MIN_ID_LENGTH = 5;
  * Changing it re-derives every anchor-derived `device_id`, so a server's
  * existing devices all become new ones and continuity with everything already
  * reported breaks. That cost was worth paying once, to get off a public
- * constant; it is not worth paying again. (`user_id` is the raw anchor key, so
- * only `device_id` is derived through here.)
+ * constant; it is not worth paying again. A session-id anchor's `user_id`
+ * sends `sessionIdDigest` of the session id. Process and trace anchors still
+ * use the raw anchor key. Only `device_id` is derived through `uuidv5`, and
+ * that derivation still hashes the raw anchor key.
  *
  * The Python `amplitude-mcp-analytics` SDK uses the same namespace and the same
  * derivation, and the two must change together. That parity is not about one
@@ -84,6 +86,20 @@ export function uuidv5(name: string, namespace: string): string {
   hash[8] = (b8 & 0x3f) | 0x80;
   const hex = hash.subarray(0, 16).toString('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * One-way digest of a transport or host-managed session id.
+ *
+ * `[MCP] Session ID` and the `session-id:` user id send this, not the
+ * transport's value. `device_id` still hashes the raw anchor key, so an
+ * existing device stays the same device. The Python SDK hashes the same
+ * UTF-8 bytes with SHA-256 and emits the same lowercase hex.
+ *
+ * @internal — not re-exported from `src/index.ts`; exported only for tests.
+ */
+export function sessionIdDigest(sessionId: string): string {
+  return createHash('sha256').update(sessionId, 'utf8').digest('hex');
 }
 
 /** Static identity passed to `instrumentServer()` — server identity of the chain. */
@@ -155,12 +171,16 @@ export function resolveIdentityFromChain(input: ResolveIdentityInput): ResolvedI
 
   // anchor-based identity
   if (input.anchor.type !== 'anonymous') {
-    const anchorKey = `${input.anchor.type}:${input.anchor.value}`;
+    const deviceKey = `${input.anchor.type}:${input.anchor.value}`;
+    const userValue =
+      input.anchor.type === 'session-id'
+        ? sessionIdDigest(input.anchor.value)
+        : input.anchor.value;
     return {
       identity: {
         resolvedFrom: 'anchor',
-        userId: anchorKey,
-        deviceId: uuidv5(anchorKey, AMP_MCP_NAMESPACE),
+        userId: `${input.anchor.type}:${userValue}`,
+        deviceId: uuidv5(deviceKey, AMP_MCP_NAMESPACE),
       },
       tenant,
     };

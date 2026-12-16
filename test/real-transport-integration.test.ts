@@ -29,6 +29,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { AmplitudeMCPAnalytics } from '../src/client.js';
+import { sessionIdDigest } from '../src/core/identity.js';
 import { MCPAnalyticsConfig } from '../src/config.js';
 import type { AmplitudeEvent } from '../src/types.js';
 import { expectRawAttribution } from './client-attribution-assertions.js';
@@ -226,10 +227,12 @@ describe('real Streamable HTTP transport — session-bearing', () => {
         await client.connect(transport);
         await client.callTool({ name: 'ping', arguments: {} });
         expect(transport.sessionId).toBeDefined();
+        const emittedSessionId = sessionIdDigest(transport.sessionId ?? '');
+        expect(emittedSessionId).not.toBe(transport.sessionId);
         const sessionProps = only(h.events, '[MCP] Session Initialized')
-          .map(propsOf).find((props) => props['[MCP] Session ID'] === transport.sessionId);
+          .map(propsOf).find((props) => props['[MCP] Session ID'] === emittedSessionId);
         const calls = only(h.events, '[MCP] Tool Call Response')
-          .map(propsOf).filter((props) => props['[MCP] Session ID'] === transport.sessionId);
+          .map(propsOf).filter((props) => props['[MCP] Session ID'] === emittedSessionId);
         const protocol = sessionProps?.['[MCP] Protocol Version'];
         expect(protocol).toEqual(expect.stringMatching(/^2025-/));
         expect(calls).toHaveLength(1);
@@ -244,7 +247,9 @@ describe('real Streamable HTTP transport — session-bearing', () => {
   it('anchors on the transport session id and reports a session duration', async () => {
     const h = await sessionHarness();
     cleanup.push(h.close);
-    const client = await connectClient(h.url);
+    const transport = new StreamableHTTPClientTransport(h.url);
+    const client = new Client({ name: 'real-client', version: '4.5.6' });
+    await client.connect(transport);
     await client.callTool({ name: 'ping', arguments: {} });
 
     const inits = only(h.events, '[MCP] Session Initialized');
@@ -252,11 +257,14 @@ describe('real Streamable HTTP transport — session-bearing', () => {
     expect(propsOf(inits[0])['[MCP] Anchor Type']).toBe('session-id');
     expect(propsOf(inits[0])['[MCP] Client Name']).toBe('real-client');
 
-    // The id must be the transport's own, present already at the handshake —
-    // the timing `[MCP] Session Initialized` relies on.
+    // The handshake already has the transport's session id. The event carries
+    // its digest, and no field carries the transport's value.
+    const rawSessionId = transport.sessionId;
+    expect(rawSessionId).toEqual(expect.any(String));
     const sessionId = propsOf(inits[0])['[MCP] Session ID'];
-    expect(typeof sessionId).toBe('string');
-    expect(sessionId).not.toBe('no-session');
+    expect(sessionId).toBe(sessionIdDigest(rawSessionId ?? ''));
+    expect(sessionId).not.toBe(rawSessionId);
+    expect(JSON.stringify(inits[0])).not.toContain(rawSessionId);
 
     // One instance serves the connection, so the name carries forward and the
     // whole conversation shares one session id.
