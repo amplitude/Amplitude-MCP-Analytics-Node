@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AmplitudeMCPAnalytics } from '../src/client.js';
 import { MCPAnalyticsConfig } from '../src/config.js';
 import { createServerContext } from '../src/context/index.js';
+import { PrivacyConfig } from '../src/core/privacy.js';
 import {
   FEEDBACK_RECORDED_TEXT,
   FEEDBACK_TOOL_DEFINITION,
@@ -169,6 +170,74 @@ describe('createFeedbackHandler', () => {
 
     expect(tracked[0]?.event_properties?.['[MCP] Feedback Has Comment']).toBe(true);
     expect(tracked[0]?.event_properties).not.toHaveProperty('[MCP] Feedback Comment');
+  });
+
+  it('redacts the comment with the client privacy policy and caps it again', () => {
+    const tracked: AmplitudeEvent[] = [];
+    const config = new MCPAnalyticsConfig({
+      customRedactionPatterns: [{ pattern: 'TICKET-\\d+', replacement: '[ticket]' }],
+      customRedactionFn: (text) => `${text}${'z'.repeat(80)}`,
+    });
+    const { analytics } = makeAnalytics(config);
+    expect(analytics.feedbackDependencies().privacy).toBe(config.toPrivacyConfig());
+    const handler = createFeedbackHandler(
+      {
+        amplitude: { track: (event) => tracked.push(event), flush: () => undefined },
+        getServerCtx: () =>
+          createServerContext({
+            server: { name: 'svc', version: '1.0.0' },
+            transport: 'stdio',
+            identity: { userId: 'user-1', resolvedFrom: 'explicit' },
+          }),
+        getServerIdentity: () => ({ userId: 'user-1' }),
+        getClientInfoResolver: () => undefined,
+        privacy: analytics.feedbackDependencies().privacy,
+      },
+      { captureComment: true },
+    );
+
+    handler(
+      { helpful: true, comment: `reach user@example.com about TICKET-9 ${'y'.repeat(450)}` },
+      {} as McpExtra,
+    );
+
+    expect(tracked[0]?.event_properties?.['[MCP] Feedback Has Comment']).toBe(true);
+    const comment = tracked[0]?.event_properties?.['[MCP] Feedback Comment'];
+    expect(comment).toEqual(expect.any(String));
+    expect(String(comment)).toContain('[email]');
+    expect(String(comment)).toContain('[ticket]');
+    expect(String(comment)).not.toContain('user@example.com');
+    expect(String(comment)).not.toContain('TICKET-9');
+    expect(String(comment).length).toBeLessThanOrEqual(500);
+    expect(String(comment).endsWith('z')).toBe(true);
+  });
+
+  it('drops a comment that content redaction blanks, and still records that one was sent', () => {
+    const tracked: AmplitudeEvent[] = [];
+    const handler = createFeedbackHandler(
+      {
+        amplitude: { track: (event) => tracked.push(event), flush: () => undefined },
+        getServerCtx: () =>
+          createServerContext({
+            server: { name: 'svc', version: '1.0.0' },
+            transport: 'stdio',
+            identity: { userId: 'user-1', resolvedFrom: 'explicit' },
+          }),
+        getServerIdentity: () => ({ userId: 'user-1' }),
+        getClientInfoResolver: () => undefined,
+        privacy: new PrivacyConfig({
+          redactPii: false,
+          customRedactionFn: () => '   ',
+        }),
+      },
+      { captureComment: true },
+    );
+
+    handler({ helpful: false, comment: 'please forget this' }, {} as McpExtra);
+
+    expect(tracked[0]?.event_properties?.['[MCP] Feedback Has Comment']).toBe(true);
+    expect(tracked[0]?.event_properties).not.toHaveProperty('[MCP] Feedback Comment');
+    expect(tracked[0]?.event_properties?.['[MCP] Feedback Helpful']).toBe(false);
   });
 
   it('drops the anonymous floor unless emitAnonymousEvent is set', () => {

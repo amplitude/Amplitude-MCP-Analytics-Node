@@ -49,7 +49,9 @@ export interface AutocaptureConfig {
  *
  * Applied to every event that carries the property: `[MCP] Tools Listed`,
  * `[MCP] Tool Call Response`, and `[MCP] Tool Call Rejected`. The same
- * function redacts `[MCP] Feedback Comment` when comment capture is on.
+ * function rewrites `[MCP] Feedback Comment` when comment capture is on.
+ * Built-in and custom content redaction then run, and the comment is capped
+ * at 500 characters again.
  *
  * A sanitizer that throws is treated as `null`. It fails **closed** — the raw
  * message is never used as a fallback, since a sanitizer exists precisely to

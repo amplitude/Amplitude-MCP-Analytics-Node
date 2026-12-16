@@ -119,6 +119,25 @@ describe('redactPiiPatterns', () => {
     expect(redactPiiPatterns('write test@пример.рф')).toBe('write [email]');
   });
 
+  it('redacts an email that is followed by a digit or underscore', () => {
+    expect(redactPiiPatterns('write user@example.com2 today')).toBe('write [email]2 today');
+    expect(redactPiiPatterns('write user@example.com_more today')).toBe('write [email]_more today');
+  });
+
+  it('redacts standard card lengths and groupings that pass a checksum', () => {
+    expect(redactPiiPatterns('Card: 4111111111111111')).toBe('Card: [credit_card]');
+    expect(redactPiiPatterns('Card: 4111-1111-1111-1111')).toBe('Card: [credit_card]');
+    expect(redactPiiPatterns('Card: 4222222222222')).toBe('Card: [credit_card]');
+    expect(redactPiiPatterns('Card: 30569309025904')).toBe('Card: [credit_card]');
+    expect(redactPiiPatterns('Card: 3056 930902 5904')).toBe('Card: [credit_card]');
+    expect(redactPiiPatterns('Card: 378282246310005')).toBe('Card: [credit_card]');
+    expect(redactPiiPatterns('Card: 3782 822463 10005')).toBe('Card: [credit_card]');
+    expect(redactPiiPatterns('Card: 3782-822463-10005')).toBe('Card: [credit_card]');
+    expect(redactPiiPatterns('Card: 4111111111111111110')).toBe('Card: [credit_card]');
+    expect(redactPiiPatterns('Card: 1234 5678 9012 3456')).toBe('Card: 1234 5678 9012 3456');
+    expect(redactPiiPatterns('Card: 4111111111111112')).toBe('Card: 4111111111111112');
+  });
+
   it('matches emails in linear time on long local-part-like runs', () => {
     const run = `${'a.'.repeat(50_000)}`;
     const start = performance.now();
