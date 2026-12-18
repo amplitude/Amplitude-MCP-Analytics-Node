@@ -71,6 +71,35 @@ function recordHandshakeClient(ctx: McpServerContext, clientInfo: unknown): void
 }
 
 /**
+ * analytics-node's `init()` returns `{ promise }` (or, on some builds, a
+ * thenable). Attach a handler so a failed init is a warning, not an
+ * unhandled rejection. The client queues `track()` until that promise
+ * resolves, so callers do not need to wait.
+ */
+function settleClientInit(result: unknown): void {
+  const record =
+    result != null && typeof result === 'object'
+      ? (result as { promise?: unknown; then?: unknown })
+      : null;
+  const awaitable =
+    record != null && typeof record.promise === 'object' && record.promise != null
+      ? (record.promise as Promise<unknown>)
+      : record != null && typeof record.then === 'function'
+        ? (record as Promise<unknown>)
+        : null;
+  if (awaitable == null) return;
+  void Promise.resolve(awaitable).then(
+    () => undefined,
+    (error: unknown) => {
+      const kind = error instanceof Error ? error.name : typeof error;
+      getLogger().warn(
+        `AmplitudeMCPAnalytics: Amplitude client initialization failed (${kind}). Events from this instance may not be delivered.`,
+      );
+    },
+  );
+}
+
+/**
  * Per-connection options for `instrumentServer()`. The identity fields sit at
  * the server-identity step of the fallback chain. Scoped to THIS server
  * binding: hosts that build one `McpServer` per request can safely pass
@@ -240,9 +269,13 @@ export class AmplitudeMCPAnalytics {
       this._ownsClient = false;
     } else if (options.apiKey != null) {
       const amplitudeNode = tryRequire('@amplitude/analytics-node') as
-        | (AmplitudeClientLike & { init?: (apiKey: string) => unknown })
+        | {
+            createInstance?: () => AmplitudeClientLike & {
+              init: (apiKey: string) => unknown;
+            };
+          }
         | null;
-      if (amplitudeNode == null || typeof amplitudeNode.init !== 'function') {
+      if (amplitudeNode == null || typeof amplitudeNode.createInstance !== 'function') {
         if (isBundlerEnvironment) {
           throw new ConfigurationError(
             'Could not resolve @amplitude/analytics-node (likely a bundler environment such as Turbopack or Webpack). ' +
@@ -253,8 +286,11 @@ export class AmplitudeMCPAnalytics {
           '@amplitude/analytics-node is required. Install it as a dependency: npm install @amplitude/analytics-node',
         );
       }
-      amplitudeNode.init(options.apiKey);
-      rawAmplitude = amplitudeNode;
+      // Private client. init() on the module default replaces that
+      // process-wide instance, including one the host already initialised.
+      const instance = amplitudeNode.createInstance();
+      settleClientInit(instance.init(options.apiKey));
+      rawAmplitude = instance;
       this._ownsClient = true;
     } else {
       throw new ConfigurationError(

@@ -114,6 +114,8 @@ To reuse an Amplitude client you already own, pass it instead of `apiKey`:
 createMcpAnalytics({ amplitude, serverName: '...', serverVersion: '...' });
 ```
 
+`apiKey` creates a separate `@amplitude/analytics-node` client. It does not call `init` on that package's default instance. If you also track with the module-level API, call `init` yourself, or pass your client as `amplitude`.
+
 ## Instrumenting your server
 
 Two steps, both wrap things you already have — no handler signatures change.
