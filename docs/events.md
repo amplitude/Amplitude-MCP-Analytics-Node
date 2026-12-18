@@ -658,7 +658,7 @@ in the conversation unless the user raises it.
 | `[MCP] Feedback Solicited` | boolean | when the agent sent a boolean | `true` when the agent asked, `false` when the user volunteered it. Omitted rather than guessed |
 | `[MCP] Feedback Tool Names` | string[] | when at least one name matched the server's registry | Up to 8 names, deduplicated, in the order given. Names that are not registered on that server are dropped. Omitted entirely when the registry cannot be read |
 | `[MCP] Feedback Has Comment` | boolean | always | `true` when comment capture is on and the user supplied a non-empty comment, including when redaction then drops the text |
-| `[MCP] Feedback Comment` | string | when comment capture is on and the text survived redaction | Capped at 500 characters, then passed through [`sanitizeErrorMessage`](#redacting-mcp-error-message). Absent when `captureComment` is left at its default `false` |
+| `[MCP] Feedback Comment` | string | when comment capture is on and the text survived redaction | Capped at 500 characters, passed through [`sanitizeErrorMessage`](#redacting-mcp-error-message), then through the same content redaction as other free-text fields, and capped at 500 characters again. Absent when `captureComment` is left at its default `false` |
 
 `comment` is off by default, and the field is then absent from the tool schema
 so the agent is not asked for free text. Turn it on with
@@ -763,8 +763,9 @@ new MCPAnalyticsConfig({
 
 It applies to every event that carries the property — `[MCP] Tools Listed`,
 `[MCP] Tool Call Response`, and `[MCP] Tool Call Rejected` — so no code path can
-bypass it. The same function redacts `[MCP] Feedback Comment` when comment
-capture is on. `[MCP] Error Code`, `[MCP] Error Type`, and any available
+bypass it. The same function rewrites `[MCP] Feedback Comment` when comment
+capture is on. Built-in and custom content redaction then run on that text,
+and the comment is capped at 500 characters again. `[MCP] Error Code`, `[MCP] Error Type`, and any available
 `[MCP] Error Fingerprint` are untouched, which keeps
 failures segmentable with no message text in the event stream. `[MCP] Feedback
 Has Comment` stays set when the comment text is dropped, so the existence of a
@@ -870,7 +871,7 @@ events.
 | `[MCP] Error Type` | string | `Tools Listed`, `Tool Call Response` (failures), `Tool Call Rejected` |
 | `[MCP] Episode Anchor Confidence` | string | Tool-scope |
 | `[MCP] Episode Anchor Type` | string | Tool-scope |
-| `[MCP] Feedback Comment` | string | `Feedback Submitted` (only when `captureComment` is on and the text survived redaction; capped at 500 characters) |
+| `[MCP] Feedback Comment` | string | `Feedback Submitted` (only when `captureComment` is on and the text survived redaction; capped at 500 characters after content redaction) |
 | `[MCP] Feedback Has Comment` | boolean | `Feedback Submitted` |
 | `[MCP] Feedback Helpful` | boolean | `Feedback Submitted` |
 | `[MCP] Feedback Reason` | string | `Feedback Submitted` (when a known reason was sent) |

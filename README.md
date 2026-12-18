@@ -375,8 +375,9 @@ or `other`. An optional `tools` list is kept only for names registered on that
 server. `solicited` records whether the agent asked or the user volunteered.
 
 Free-text `comment` is off by default, and the field is then absent from the
-schema. Opt in to emit `[MCP] Feedback Comment`, capped at 500 characters and
-passed through `sanitizeErrorMessage`:
+schema. Opt in to emit `[MCP] Feedback Comment`, capped at 500 characters,
+passed through `sanitizeErrorMessage` and the same content redaction as other
+free-text fields, then capped at 500 characters again:
 
 ```ts
 analytics.registerFeedbackTool(server, { captureComment: true });
@@ -582,6 +583,7 @@ By default the SDK redacts personally identifiable information from the
 - `[MCP] Rationale`
 - `[MCP] Error Message` (after `sanitizeErrorMessage`, when that hook is set)
 - `[MCP] Error Message Normalized` (derived from the sanitized and content-redacted message)
+- `[MCP] Feedback Comment` (after `sanitizeErrorMessage`, when comment capture is on)
 - opt-in derived `[MCP] Param:` values
 
 The built-in patterns cover emails, phone numbers (including international
@@ -590,7 +592,8 @@ entirely a base64-encoded image is replaced with `[base64 image redacted]`.
 
 Identity and dimension fields are **never** redacted — user id, device id,
 group, session id, server and tool names, error type, and the rest of the
-reserved `[MCP] ` properties other than rationale and error message. Redacting
+reserved `[MCP] ` properties other than rationale, error message, and feedback
+comment. Redacting
 those would corrupt attribution. Raw tool arguments are not sent at all; see
 [Tool parameter capture](#tool-parameter-capture).
 

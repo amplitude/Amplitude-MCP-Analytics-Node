@@ -26,6 +26,9 @@
 //     `a[::2]`) stay excluded, and a bare `::` is still not an address.
 //   - Raw JPEG base64 (`/9j/...`) is recognized before the leading-`/` URL
 //     exemption, which otherwise treats the payload as a relative path.
+//   - Card matches accept 13-19 digits with a space or dash between digits,
+//     including groupings that are not fours. A Luhn check leaves other digit
+//     runs unchanged. An email followed by a digit or underscore still matches.
 //   - `Date` values pass through `redactValue` unchanged. Walking them as
 //     objects yields `{}` because a Date has no enumerable properties.
 //   - Logger prefix inherited from the re-labelled src/utils/logger.ts.
@@ -44,19 +47,23 @@ export const REDACTED_CONTENT_PLACEHOLDER = '[content redacted]';
 // in input length (an unbounded `[...]+@` is quadratic on long runs such as
 // "a.a.a..."). Latin/Greek/Cyrillic letters are accepted so local parts like
 // "josé" match; Han/Kana/Hangul are excluded so CJK text written without
-// spaces before an address isn't swallowed into the match.
+// spaces before an address isn't swallowed into the match. A trailing digit
+// or underscore does not cancel the match (`user@example.com2`).
 const EMAIL_LETTER = '\\p{Script=Latin}\\p{Script=Greek}\\p{Script=Cyrillic}';
 const EMAIL_LOCAL = `${EMAIL_LETTER}\\p{M}\\p{N}._%+\\-`;
 const EMAIL_LABEL = `${EMAIL_LETTER}\\p{M}\\p{N}\\-`;
 const EMAIL_RE = new RegExp(
-  `(?<![${EMAIL_LOCAL}])[${EMAIL_LOCAL}]{1,64}@(?:[${EMAIL_LABEL}]{1,63}\\.){1,8}[${EMAIL_LETTER}]{2,63}(?![${EMAIL_LETTER}\\p{M}\\p{N}_])`,
+  `(?<![${EMAIL_LOCAL}])[${EMAIL_LOCAL}]{1,64}@(?:[${EMAIL_LABEL}]{1,63}\\.){1,8}[${EMAIL_LETTER}]{2,63}(?![${EMAIL_LETTER}\\p{M}])`,
   'gu',
 );
 // `(?<!\w)` rather than `\b`, so an opening `(` is part of the match.
 // `\b` sits between the space and `(`, and the old pattern started at the
 // first digit, leaving `Call ([phone]`.
 const PHONE_RE = /(?<!\w)\(?\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}\b/g;
-const CREDIT_CARD_RE = /\b(?:\d{4}[-\s]?){3}\d{4}\b/g;
+// 13-19 digits, with an optional space or dash between digits, so a 4-6-5 or
+// 4-6-4 grouping matches as well as a run of fours. Luhn rejects digit runs
+// that are not card numbers; a failed check is left unchanged.
+const CARD_CANDIDATE_RE = /\b\d(?:[ -]?\d){12,18}\b/g;
 const SSN_RE = /\b\d{3}-\d{2}-\d{4}\b/g;
 const SSN_SPACE_RE = /\b\d{3} \d{2} \d{4}\b/g;
 const IPV4_RE = /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g;
@@ -132,16 +139,41 @@ export function redactPiiPatterns(text: unknown): string {
   }
   let result = text;
   result = result.replace(EMAIL_RE, '[email]');
+  // Cards before domestic phones. A 4-6-4 number such as `3056 930902 5904`
+  // otherwise loses its last ten digits to the phone pattern.
+  result = redactCreditCards(result);
   // International before the domestic pattern, so `+1 (415) 555-2671` is one
   // token instead of a leftover `+1` plus a domestic match.
   result = result.replace(INTL_PHONE_RE, '[phone]');
   result = result.replace(PHONE_RE, '[phone]');
-  result = result.replace(CREDIT_CARD_RE, '[credit_card]');
   result = result.replace(SSN_RE, '[ssn]');
   result = result.replace(SSN_SPACE_RE, '[ssn]');
   result = result.replace(IPV4_RE, '[ip_address]');
   result = redactIpv6(result);
   return result;
+}
+
+function passesLuhn(digits: string): boolean {
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let n = digits.charCodeAt(i) - 48;
+    if (n < 0 || n > 9) return false;
+    if (double) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+
+function redactCreditCards(text: string): string {
+  return text.replace(CARD_CANDIDATE_RE, (match) => {
+    const digits = match.replace(/[ -]/g, '');
+    return passesLuhn(digits) ? '[credit_card]' : match;
+  });
 }
 
 const HEX_GROUP = /^[0-9a-fA-F]{1,4}$/;
