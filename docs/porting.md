@@ -219,7 +219,7 @@ Resolve identity for each request. The first match wins.
 | 1 | Explicit call inside the handler | as supplied | as supplied, else derived from the anchor |
 | 2 | Resolver over auth claims | as supplied | as supplied, else derived from the anchor |
 | 3 | Static server-level identity | as supplied | as supplied, else derived from the anchor |
-| 4 | Correlation anchor | `<anchorType>:<anchorValue>` | `uuidv5(anchorKey)` |
+| 4 | Correlation anchor | `session-id:<sha256 hex>` for a session id; otherwise `<anchorType>:<anchorValue>` | `uuidv5` of `<anchorType>:<raw anchor value>` |
 | 5 | Anonymous floor | `anonymous:<deviceId>` | a random UUIDv4 for each request |
 
 The **anchor** is the correlation key that you derive from the transport:
@@ -227,11 +227,11 @@ The **anchor** is the correlation key that you derive from the transport:
 | Transport | Anchor type | Anchor value | `[MCP] Session ID` |
 | -- | -- | -- | -- |
 | stdio | `process` | `<pid>-<random hex>`, created once for each process | `no-session` |
-| Streamable HTTP, session id present | `session-id` | the session id of the transport | the session id |
+| Streamable HTTP, session id present | `session-id` | the session id of the transport (not sent) | SHA-256 hex digest of that session id |
 | Streamable HTTP, stateless, `traceparent` present | `trace` | the 32-hex trace id | `no-session` |
 | Streamable HTTP, stateless, no trace | `anonymous` | a random UUID for each request | `no-session` |
 
-Check two details:
+Check these details:
 
 - **Do not use a bare pid as the stdio anchor value.** A pid is a small integer,
   and each machine recycles its pids. Two unrelated servers on two hosts can
@@ -239,6 +239,17 @@ Check two details:
   token for each process.
 - **Never invent a session id.** The absence of a session id selects the
   stateless branch. Emit the literal `no-session`.
+- **Do not send the session id.** When the anchor type is `session-id`,
+  `[MCP] Session ID` is the lowercase hex SHA-256 of the UTF-8 session id, and
+  the level-4 `user_id` is `session-id:` plus that same digest. `device_id` is
+  still `uuidv5` of `session-id:` plus the raw session id, so an existing
+  device stays the same device. The raw value is not a field on the event.
+  Hash the UTF-8 session id with SHA-256 and emit the lowercase hex, with no
+  prefix:
+
+| Session id | `[MCP] Session ID`, and the value after `session-id:` |
+| -- | -- |
+| `3fa85f64-5717-4562-b3fc-2c963f66afa6` | `c7aa09cd25da8b6ab686f96da282d29ce9a7a2a0d7c27e1e359eb2cac6fbfaaf` |
 
 ### 3. How to derive `device_id`
 
@@ -425,7 +436,7 @@ implementation should produce this shape.
   "insert_id": "9f2b7c1e-4d3a-4b8f-9e1c-7a5d2f8b0c34",
   "groups": { "org id": "456" },
   "event_properties": {
-    "[MCP] Session ID": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "[MCP] Session ID": "c7aa09cd25da8b6ab686f96da282d29ce9a7a2a0d7c27e1e359eb2cac6fbfaaf",
     "[MCP] Client Name": "cursor",
     "[MCP] Client Name Source": "request-metadata",
     "[MCP] Client Family": "cursor",

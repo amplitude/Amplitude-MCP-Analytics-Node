@@ -5,6 +5,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 import { AmplitudeMCPAnalytics } from '../../src/client.js';
+import { sessionIdDigest } from '../../src/core/identity.js';
 import { MCPAnalyticsConfig, type MCPAnalyticsConfigOptions } from '../../src/config.js';
 import { createServerContext, createToolContext } from '../../src/context/index.js';
 import { REDACTED_IMAGE_PLACEHOLDER } from '../../src/core/privacy.js';
@@ -65,7 +66,8 @@ describe('privacy wiring (client → emit seam)', () => {
     const event = analytics.events[0]!;
     expect(event.user_id).toBe('admin@corp.com');
     expect(event.groups).toEqual({ 'org id': '36958' });
-    expect(event.event_properties?.['[MCP] Session ID']).toBe('10.0.0.1');
+    expect(event.event_properties?.['[MCP] Session ID']).toBe(sessionIdDigest('10.0.0.1'));
+    expect(event.event_properties?.['[MCP] Session ID']).not.toBe('10.0.0.1');
     expect(event.event_properties?.['[MCP] Server Name']).toBe('my-server');
     expect(event.event_properties?.['[MCP] Tool Name']).toBe('user@example.com');
     expect(event.event_properties?.['[MCP] Error Type']).toBe('returned_error');

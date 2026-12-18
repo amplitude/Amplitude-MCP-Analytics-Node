@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { resolveIdentityFromChain, uuidv5 } from '../src/core/identity.js';
+import { resolveIdentityFromChain, sessionIdDigest, uuidv5 } from '../src/core/identity.js';
 import type { McpAnchor, IdentityResolver, McpTenant } from '../src/context/types.js';
 import type { Logger } from '../src/utils/logger.js';
 
@@ -219,7 +219,22 @@ describe('resolveIdentityFromChain', () => {
       const result = resolveIdentityFromChain({ anchor: sessionAnchor });
 
       expect(result.identity.resolvedFrom).toBe('anchor');
-      expect(result.identity.userId).toBe('session-id:sess-abc');
+      expect(result.identity.userId).toBe(`session-id:${sessionIdDigest('sess-abc')}`);
+      expect(result.identity.userId).not.toContain('sess-abc');
+      expect(result.identity.deviceId).toBe('5fce1aa7-c7c0-53ad-a89b-7a43e0e8dea5');
+    });
+
+    it('sends the same session digest as the Python SDK and keeps the raw device id', () => {
+      const raw = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+      const digest = 'c7aa09cd25da8b6ab686f96da282d29ce9a7a2a0d7c27e1e359eb2cac6fbfaaf';
+      expect(sessionIdDigest(raw)).toBe(digest);
+
+      const result = resolveIdentityFromChain({
+        anchor: { type: 'session-id', value: raw },
+      });
+      expect(result.identity.userId).toBe(`session-id:${digest}`);
+      expect(result.identity.userId).not.toContain(raw);
+      expect(result.identity.deviceId).toBe('18ac030b-d5ba-5b6a-a79f-ad6b992b1ef4');
     });
 
     it('derives userId and deviceId from a trace anchor', () => {
