@@ -9,6 +9,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { describe, expect, it, vi } from 'vitest';
 import { AmplitudeMCPAnalytics } from '../src/client.js';
 import { MCPAnalyticsConfig } from '../src/config.js';
+import { ERROR_MESSAGE_MAX } from '../src/tracking/constants.js';
 import { sanitizeErrorMessage } from '../src/tracking/sanitize-error-message.js';
 import type { AmplitudeEvent } from '../src/types.js';
 
@@ -66,12 +67,17 @@ type RequestHandler = (request: unknown, extra: unknown) => unknown;
  * `tools/list` handler so the Tools Listed path can be driven for real rather
  * than by hand-building a context.
  */
-function fakeServer(opts: { toolsListThrows?: unknown } = {}) {
+function fakeServer(opts: { toolsListThrows?: unknown; toolCallThrows?: Error } = {}) {
   const requestHandlers = new Map<string, RequestHandler>();
   requestHandlers.set('tools/list', () => {
     if (opts.toolsListThrows != null) throw opts.toolsListThrows;
     return { tools: [{ name: 'search' }] };
   });
+  if (opts.toolCallThrows != null) {
+    requestHandlers.set('tools/call', () => {
+      throw opts.toolCallThrows;
+    });
+  }
   return {
     server: {
       getClientVersion: () => ({ name: 'cursor', version: '0.40' }),
@@ -81,13 +87,21 @@ function fakeServer(opts: { toolsListThrows?: unknown } = {}) {
     isConnected: () => false,
     listTools: (extra: unknown = { requestId: 1 }) =>
       requestHandlers.get('tools/list')?.({}, extra),
+    callTool: () =>
+      requestHandlers.get('tools/call')?.(
+        { method: 'tools/call', params: { name: 'missing' } },
+        { requestId: 1 },
+      ),
   };
 }
 
 const stdioTransport = { start: async () => {}, send: async () => {}, close: async () => {} };
 
 /** Run one instrumented tool that fails in-band, returning the emitted event. */
-async function callFailingTool(config?: MCPAnalyticsConfig): Promise<AmplitudeEvent | undefined> {
+async function callFailingTool(
+  config?: MCPAnalyticsConfig,
+  message = PII,
+): Promise<AmplitudeEvent | undefined> {
   const { analytics, tracked } = makeAnalytics(config);
   const server = fakeServer();
   analytics.instrumentServer(server as unknown as McpServer, { userId: 'user-1' });
@@ -95,7 +109,7 @@ async function callFailingTool(config?: MCPAnalyticsConfig): Promise<AmplitudeEv
 
   const tool = analytics.instrumentTool(
     async (_args: Record<string, unknown>, _extra: unknown) => ({
-      content: [{ type: 'text' as const, text: PII }],
+      content: [{ type: 'text' as const, text: message }],
       isError: true,
     }),
     { name: 'lookup' },
@@ -254,6 +268,55 @@ describe('sanitizeErrorMessage — every emitting path', () => {
     expect(event?.event_properties?.['[MCP] Error Fingerprint']).toMatch(/^[0-9a-f]{12}$/);
   });
 });
+
+describe.each(['[MCP] Tool Call Response', '[MCP] Tools Listed', '[MCP] Tool Call Rejected'])(
+  '%s error message cap',
+  (eventType) => {
+    const padding = 'x'.repeat(ERROR_MESSAGE_MAX - '[email] "'.length);
+    const longMessage = `jane@example.com ${padding}"extra text"`;
+    const cappedMessage = `[email] ${padding}"`;
+
+    it.each([
+      { source: 'raw message', message: longMessage, config: undefined },
+      {
+        source: 'sanitizer output',
+        message: 'boom',
+        config: new MCPAnalyticsConfig({ sanitizeErrorMessage: () => longMessage }),
+      },
+      {
+        source: 'custom redaction output',
+        message: 'boom',
+        config: new MCPAnalyticsConfig({
+          customRedactionFn: (value) =>
+            value === 'boom' ? `${cappedMessage}extra text"` : value,
+        }),
+      },
+    ])('caps the $source after redaction and before normalization', async ({ message, config }) => {
+      let event: AmplitudeEvent | undefined;
+      if (eventType === '[MCP] Tool Call Response') {
+        event = await callFailingTool(config, message);
+      } else {
+        const { analytics, tracked } = makeAnalytics(config);
+        const error = new Error(message);
+        const server = fakeServer(
+          eventType === '[MCP] Tools Listed' ? { toolsListThrows: error } : { toolCallThrows: error },
+        );
+        analytics.instrumentServer(server as unknown as McpServer, { userId: 'user-1' });
+        await server.connect(stdioTransport);
+
+        expect(() =>
+          eventType === '[MCP] Tools Listed' ? server.listTools() : server.callTool(),
+        ).toThrow(message);
+        event = tracked.find((e) => e.event_type === eventType);
+      }
+
+      expect(event?.event_properties).toMatchObject({
+        '[MCP] Error Message': cappedMessage,
+        '[MCP] Error Message Normalized': cappedMessage,
+      });
+    });
+  },
+);
 
 describe('MCPAnalyticsConfig.sanitizeErrorMessage', () => {
   it('is undefined by default', () => {

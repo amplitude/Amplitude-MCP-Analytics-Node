@@ -723,12 +723,13 @@ the SDK does not invent one for those paths.
 
 `[MCP] Error Message Normalized` is a readable grouping value on tool responses,
 failed tool listings, and rejected tool calls. It is computed at emission time
-from the **sanitized and content-redacted** message using the same normalization as fingerprints:
+from the **sanitized, redacted, and capped** message using the same normalization as fingerprints:
 UUIDs become `<uuid>`, numbers become `<n>`, and quoted strings become
 `"<str>"` or `'<str>'`. For example, `Record 550e8400-e29b-41d4-a716-446655440000 retry 42`
 becomes `Record <uuid> retry <n>`. Empty or dropped messages omit this property.
 Built-in and custom content redaction run on the sanitized message before
-normalization, so context-dependent redaction rules see the original message structure.
+the 500-character cap and normalization, so context-dependent redaction rules
+see the original message structure.
 Normalization itself is not a privacy guarantee. The normalized message is not
 stored on `ctx.error`, so the original structured error and fingerprint remain
 unchanged. Because sanitization and content redaction happen before normalization, this text may
@@ -742,8 +743,10 @@ a rejection on SDKs >= 1.21 it is the MCP SDK's validation text, which quotes th
 offending argument value. Either can contain end-user data that no server code
 deliberately sent — `No subscriber found for "jane@example.com"`.
 
-`[MCP] Error Message Normalized` is derived from that text after sanitization and content redaction.
 `sanitizeErrorMessage` rewrites or drops the message before either property is emitted.
+On every event that carries `[MCP] Error Message`, the SDK caps it at 500 characters
+after sanitization and built-in PII redaction. `[MCP] Error Message Normalized`
+is derived from the capped message.
 Return a replacement string, or `null` to omit it entirely:
 
 ```ts
@@ -866,7 +869,7 @@ events.
 | `[MCP] Error Fingerprint` | string | `Tools Listed`, `Tool Call Response`, thrown `Tool Call Rejected` — when a non-empty structured error fingerprint is available |
 | `[MCP] Error HTTP Status` | number | `Tool Call Response` (when the failure carried an HTTP status — the tool's, not the transport's) |
 | `[MCP] Error Message` | string | `Tools Listed`, `Tool Call Response` (failures), `Tool Call Rejected` |
-| `[MCP] Error Message Normalized` | string | Same error events, when the sanitized and content-redacted message is non-empty; normalization of the redacted message |
+| `[MCP] Error Message Normalized` | string | Same error events, when the capped message is non-empty; normalization of the capped message |
 | `[MCP] Error Type` | string | `Tools Listed`, `Tool Call Response` (failures), `Tool Call Rejected` |
 | `[MCP] Episode Anchor Confidence` | string | Tool-scope |
 | `[MCP] Episode Anchor Type` | string | Tool-scope |

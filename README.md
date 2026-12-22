@@ -532,8 +532,10 @@ are unaffected.
 `[MCP] Error Message` carries free text the SDK didn't compose — a failing tool's
 own message, or the MCP SDK's input-validation text, which quotes the rejected
 argument value. Either may contain end-user data. `sanitizeErrorMessage` rewrites
-or drops it before emission, on every event that carries it. These events also
-emit `[MCP] Error Message Normalized` when the sanitized and content-redacted message is non-empty:
+or drops it before emission. On every event that carries `[MCP] Error Message`,
+the SDK caps it at 500 characters after sanitization and built-in PII redaction.
+When the capped message is non-empty, the SDK derives
+`[MCP] Error Message Normalized` from it.
 
 ```ts
 createMcpAnalytics({
@@ -566,9 +568,10 @@ arrived as a thrown error; in-band rejections have no fingerprint to emit.
 Tool responses, failed tool listings, and rejected calls also emit
 `[MCP] Error Message Normalized`: UUIDs become `<uuid>`, numbers become `<n>`,
 and quoted strings become `"<str>"` or `'<str>'`. It is computed at emission
-time from the **sanitized and content-redacted** message, not stored on `ctx.error`.
+time from the **sanitized, redacted, and capped** message, not stored on `ctx.error`.
 The sanitizer runs first, followed by built-in and custom content redaction,
-then normalization. A dropped or empty message omits the normalized property.
+the 500-character cap, and then normalization. A dropped or empty message omits
+the normalized property.
 Normalization alone does not guarantee privacy. Fingerprints still use the original message, so
 sanitized normalized text may differ from the text used for hashing.
 
@@ -581,7 +584,7 @@ By default the SDK redacts personally identifiable information from the
 - properties passed to `trackServerEvent` / `trackToolEvent`
 - `[MCP] Rationale`
 - `[MCP] Error Message` (after `sanitizeErrorMessage`, when that hook is set)
-- `[MCP] Error Message Normalized` (derived from the sanitized and content-redacted message)
+- `[MCP] Error Message Normalized` (derived from the sanitized, redacted, and capped message)
 - opt-in derived `[MCP] Param:` values
 
 The built-in patterns cover emails, phone numbers (including international

@@ -5,13 +5,13 @@
  * and error messages) pass through unchanged so attribution stays intact.
  * Every other value — `extra`, caller properties, `[MCP] Rationale`,
  * `[MCP] Error Message` and `[MCP] Param:` derived strings — is redacted.
- * `[MCP] Error Message Normalized` is derived only from the redacted message.
+ * `[MCP] Error Message Normalized` is derived only from the redacted, capped message.
  *
  * @internal
  */
 import { PrivacyConfig } from '../core/privacy.js';
 import { normalizeMessage } from '../errors.js';
-import { EVENT_PROPERTY_KEYS } from './constants.js';
+import { ERROR_MESSAGE_MAX, EVENT_PROPERTY_KEYS } from './constants.js';
 import type { TrackEventOptions } from './types.js';
 
 /** Built-in PII patterns, used when a caller does not pass a policy. */
@@ -58,7 +58,13 @@ export function redactFreeformProperties(
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(properties)) {
     if (key === EVENT_PROPERTY_KEYS.errorMessageNormalized) continue;
-    out[key] = DIMENSION_KEYS.has(key) ? value : privacy.redactValue(value);
+    const cleaned = DIMENSION_KEYS.has(key) ? value : privacy.redactValue(value);
+    out[key] =
+      key === EVENT_PROPERTY_KEYS.errorMessage &&
+      typeof cleaned === 'string' &&
+      cleaned.length > ERROR_MESSAGE_MAX
+        ? cleaned.slice(0, ERROR_MESSAGE_MAX)
+        : cleaned;
   }
   const message = out[EVENT_PROPERTY_KEYS.errorMessage];
   if (typeof message === 'string' && message) {
