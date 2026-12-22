@@ -219,7 +219,7 @@ Resolve identity for each request. The first match wins.
 | 1 | Explicit call inside the handler | as supplied | as supplied, else derived from the anchor |
 | 2 | Resolver over auth claims | as supplied | as supplied, else derived from the anchor |
 | 3 | Static server-level identity | as supplied | as supplied, else derived from the anchor |
-| 4 | Correlation anchor | `<anchorType>:<anchorValue>` | `uuidv5(anchorKey)` |
+| 4 | Correlation anchor | `session-id:<SHA-256 digest>` for session anchors; `<anchorType>:<anchorValue>` for process and trace anchors | `uuidv5(anchorKey)` using the raw anchor value |
 | 5 | Anonymous floor | `anonymous:<deviceId>` | a random UUIDv4 for each request |
 
 The **anchor** is the correlation key that you derive from the transport:
@@ -227,7 +227,7 @@ The **anchor** is the correlation key that you derive from the transport:
 | Transport | Anchor type | Anchor value | `[MCP] Session ID` |
 | -- | -- | -- | -- |
 | stdio | `process` | `<pid>-<random hex>`, created once for each process | `no-session` |
-| Streamable HTTP, session id present | `session-id` | the session id of the transport | the session id |
+| Streamable HTTP, session id present | `session-id` | the transport session id, or the host-supplied session id when the transport has none | lowercase hex SHA-256 digest of the session id |
 | Streamable HTTP, stateless, `traceparent` present | `trace` | the 32-hex trace id | `no-session` |
 | Streamable HTTP, stateless, no trace | `anonymous` | a random UUID for each request | `no-session` |
 
@@ -239,6 +239,17 @@ Check two details:
   token for each process.
 - **Never invent a session id.** The absence of a session id selects the
   stateless branch. Emit the literal `no-session`.
+
+For a session anchor, compute SHA-256 over the UTF-8 bytes of the raw session
+id (without the `session-id:` prefix) and encode it as 64 lowercase hex
+characters. Node and Python share this test vector:
+
+| Input or output | Value |
+| -- | -- |
+| Raw session id | `3fa85f64-5717-4562-b3fc-2c963f66afa6` |
+| `[MCP] Session ID` | `c7aa09cd25da8b6ab686f96da282d29ce9a7a2a0d7c27e1e359eb2cac6fbfaaf` |
+| Fallback `user_id` | `session-id:c7aa09cd25da8b6ab686f96da282d29ce9a7a2a0d7c27e1e359eb2cac6fbfaaf` |
+| Derived `device_id` (unchanged) | `18ac030b-d5ba-5b6a-a79f-ad6b992b1ef4` |
 
 ### 3. How to derive `device_id`
 
@@ -420,12 +431,12 @@ implementation should produce this shape.
 {
   "event_type": "[MCP] Tool Call Response",
   "user_id": "user-123",
-  "device_id": "1c6afb4c-6ba7-5f5d-9c2e-6a1f8d1f2ab3",
+  "device_id": "18ac030b-d5ba-5b6a-a79f-ad6b992b1ef4",
   "time": 1758412800000,
   "insert_id": "9f2b7c1e-4d3a-4b8f-9e1c-7a5d2f8b0c34",
   "groups": { "org id": "456" },
   "event_properties": {
-    "[MCP] Session ID": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "[MCP] Session ID": "c7aa09cd25da8b6ab686f96da282d29ce9a7a2a0d7c27e1e359eb2cac6fbfaaf",
     "[MCP] Client Name": "cursor",
     "[MCP] Client Name Source": "request-metadata",
     "[MCP] Client Family": "cursor",
