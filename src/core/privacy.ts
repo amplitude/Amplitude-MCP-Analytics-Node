@@ -1,11 +1,17 @@
 // Vendored from amplitude/Amplitude-AI-Node @ 792806e27f7a163cd44255863f25f6d2b751a5dc (v0.22.0)
 // Source: src/core/privacy.ts
 // Adaptations:
-//   - Kept the domain-agnostic redaction primitives verbatim: the email
-//     pattern, SSN / credit-card / IP patterns, base64-image detection and
+//   - Kept the domain-agnostic redaction primitives verbatim: the SSN /
+//     credit-card / IPv4 patterns, base64-image detection and
 //     redaction (isBase64DataUrl, isValidUrl, isRawBase64,
 //     redactBase64Content), the content hash (createContentHash),
 //     compileCustomRedactionPatterns, and fail-closed custom redaction.
+//   - Email matching loosens the trailing negative lookahead from
+//     `(?![${EMAIL_LETTER}\p{M}\p{N}_])` to `(?![${EMAIL_LETTER}\p{M}])`, so
+//     addresses immediately followed by a digit or underscore (such as
+//     `alice@example.com1` or `alice@example.com_id`) are still redacted to
+//     `[email]` while preserving the trailing character and keeping linear-time
+//     bounds intact.
 //   - Dropped the agent/LLM-domain surface: $llm_message chunking, contentMode
 //     tiers, privacyMode, sanitizeSystemPrompt, sanitizeReasoningContent,
 //     sanitizeToolDefinitions, and normalizeToolDefinitions. Those key off
@@ -49,7 +55,7 @@ const EMAIL_LETTER = '\\p{Script=Latin}\\p{Script=Greek}\\p{Script=Cyrillic}';
 const EMAIL_LOCAL = `${EMAIL_LETTER}\\p{M}\\p{N}._%+\\-`;
 const EMAIL_LABEL = `${EMAIL_LETTER}\\p{M}\\p{N}\\-`;
 const EMAIL_RE = new RegExp(
-  `(?<![${EMAIL_LOCAL}])[${EMAIL_LOCAL}]{1,64}@(?:[${EMAIL_LABEL}]{1,63}\\.){1,8}[${EMAIL_LETTER}]{2,63}(?![${EMAIL_LETTER}\\p{M}\\p{N}_])`,
+  `(?<![${EMAIL_LOCAL}])[${EMAIL_LOCAL}]{1,64}@(?:[${EMAIL_LABEL}]{1,63}\\.){1,8}[${EMAIL_LETTER}]{2,63}(?![${EMAIL_LETTER}\\p{M}])`,
   'gu',
 );
 // `(?<!\w)` rather than `\b`, so an opening `(` is part of the match.
