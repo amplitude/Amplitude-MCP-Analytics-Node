@@ -317,6 +317,16 @@ describe('registerFeedbackTool', () => {
     });
   });
 
+  it.each(['', ' \t '])('omits the feedback comment when redaction leaves it blank (%j)', async (blank) => {
+    const properties = await submitFeedback(
+      'Needs more detail',
+      new MCPAnalyticsConfig({ customRedactionFn: () => blank }),
+    );
+
+    expect(properties?.['[MCP] Feedback Has Comment']).toBe(true);
+    expect(properties).not.toHaveProperty('[MCP] Feedback Comment');
+  });
+
   it('warns and does nothing for a low-level server', () => {
     const { analytics, warnings } = makeAnalytics();
     const server = {} as McpServerLike;

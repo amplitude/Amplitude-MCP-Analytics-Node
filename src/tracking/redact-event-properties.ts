@@ -60,12 +60,13 @@ export function redactFreeformProperties(
   for (const [key, value] of Object.entries(properties)) {
     if (key === EVENT_PROPERTY_KEYS.errorMessageNormalized) continue;
     const redacted = DIMENSION_KEYS.has(key) ? value : privacy.redactValue(value);
-    out[key] =
-      key === EVENT_PROPERTY_KEYS.feedbackComment &&
-      typeof redacted === 'string' &&
-      redacted.length > FEEDBACK_COMMENT_MAX
-        ? redacted.slice(0, FEEDBACK_COMMENT_MAX)
-        : redacted;
+    if (key === EVENT_PROPERTY_KEYS.feedbackComment && typeof redacted === 'string') {
+      const comment = redacted.slice(0, FEEDBACK_COMMENT_MAX);
+      if (comment.trim().length === 0) continue;
+      out[key] = comment;
+    } else {
+      out[key] = redacted;
+    }
   }
   const message = out[EVENT_PROPERTY_KEYS.errorMessage];
   if (typeof message === 'string' && message) {
