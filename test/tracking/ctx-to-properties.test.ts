@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createServerContext, createToolContext } from '../../src/context/index.js';
+import { sessionIdDigest } from '../../src/core/identity.js';
 import {
   ctxToAmplitudeFields,
   ctxToAmplitudeFieldsForTool,
@@ -52,28 +53,30 @@ describe('ctxToAmplitudeFields', () => {
     expect(mapped.groups).toEqual({ 'org id': '36958' });
   });
 
-  it('sets sessionId only when anchor.type === session-id', () => {
+  it('emits the shared session digest vector for a session anchor', () => {
     const sessionful = ctxToAmplitudeFields(
       createServerContext({
         server: { name: 'my-server' },
         transport: 'streamable-http',
-        anchor: { type: 'session-id', value: 'sess-abc' },
+        anchor: { type: 'session-id', value: '3fa85f64-5717-4562-b3fc-2c963f66afa6' },
         identity: { userId: 'u1', resolvedFrom: 'explicit' },
       }),
     ).event_properties;
-    expect(sessionful.sessionId).toBe('sess-abc');
+    expect(sessionful.sessionId).toBe('c7aa09cd25da8b6ab686f96da282d29ce9a7a2a0d7c27e1e359eb2cac6fbfaaf');
     expect(sessionful.anchorType).toBe('session-id');
+  });
 
-    const traced = ctxToAmplitudeFields(
+  it.each(['process', 'trace'] as const)('emits no-session for a %s anchor', (type) => {
+    const fields = ctxToAmplitudeFields(
       createServerContext({
         server: { name: 'my-server' },
         transport: 'streamable-http',
-        anchor: { type: 'trace', value: 'trace-xyz' },
+        anchor: { type, value: 'anchor-value' },
         identity: { userId: 'u1', resolvedFrom: 'explicit' },
       }),
     ).event_properties;
-    expect(traced.sessionId).toBe('no-session');
-    expect(traced.anchorType).toBe('trace');
+    expect(fields.sessionId).toBe('no-session');
+    expect(fields.anchorType).toBe(type);
   });
 
   it('sets client and server identity fields when present', () => {
@@ -193,7 +196,7 @@ describe('ctxToAmplitudeFieldsForTool', () => {
 
     expect(mapped.user_id).toBe('u1');
     expect(mapped.groups).toEqual({ 'org id': '36958' });
-    expect(mapped.event_properties.sessionId).toBe('sess-1');
+    expect(mapped.event_properties.sessionId).toBe(sessionIdDigest('sess-1'));
   });
 
   it('promotes the request-scope rationale and response HTTP status', () => {
@@ -275,7 +278,7 @@ describe('reservedFieldsToProperties', () => {
     const props = reservedFieldsToProperties(ctxToAmplitudeFieldsForTool(ctx).event_properties);
 
     expect(props).toMatchObject({
-      '[MCP] Session ID': 'sess-1',
+      '[MCP] Session ID': sessionIdDigest('sess-1'),
       '[MCP] Server Name': 'my-server',
       '[MCP] Server Version': '1.0.0',
       '[MCP] Transport': 'streamable-http',

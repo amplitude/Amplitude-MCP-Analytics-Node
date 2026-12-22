@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { resolveIdentityFromChain, uuidv5 } from '../src/core/identity.js';
+import { resolveIdentityFromChain, sessionIdDigest, uuidv5 } from '../src/core/identity.js';
 import type { McpAnchor, IdentityResolver, McpTenant } from '../src/context/types.js';
 import type { Logger } from '../src/utils/logger.js';
 
@@ -216,10 +216,13 @@ describe('resolveIdentityFromChain', () => {
     });
 
     it('derives userId and deviceId from a session anchor', () => {
-      const result = resolveIdentityFromChain({ anchor: sessionAnchor });
+      const rawId = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+      const result = resolveIdentityFromChain({ anchor: { type: 'session-id', value: rawId } });
 
+      expect(sessionIdDigest(rawId)).toBe('c7aa09cd25da8b6ab686f96da282d29ce9a7a2a0d7c27e1e359eb2cac6fbfaaf');
       expect(result.identity.resolvedFrom).toBe('anchor');
-      expect(result.identity.userId).toBe('session-id:sess-abc');
+      expect(result.identity.userId).toBe('session-id:c7aa09cd25da8b6ab686f96da282d29ce9a7a2a0d7c27e1e359eb2cac6fbfaaf');
+      expect(result.identity.deviceId).toBe('18ac030b-d5ba-5b6a-a79f-ad6b992b1ef4');
     });
 
     it('derives userId and deviceId from a trace anchor', () => {

@@ -22,13 +22,13 @@
  * instance is reused.
  */
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { AmplitudeMCPAnalytics } from '../src/client.js';
+import { AmplitudeMCPAnalytics, type InstrumentServerOptions } from '../src/client.js';
 import { MCPAnalyticsConfig } from '../src/config.js';
 import type { AmplitudeEvent } from '../src/types.js';
 import { expectRawAttribution } from './client-attribution-assertions.js';
@@ -36,6 +36,7 @@ import { expectRawAttribution } from './client-attribution-assertions.js';
 const only = (events: AmplitudeEvent[], type: string) =>
   events.filter((e) => e.event_type === type);
 const propsOf = (e: AmplitudeEvent | undefined) => e?.event_properties ?? {};
+const digest = (sessionId: string) => createHash('sha256').update(sessionId, 'utf8').digest('hex');
 
 interface Harness {
   url: URL;
@@ -47,7 +48,10 @@ interface Harness {
  * Build one instrumented `McpServer` with a single tool. Called per request in
  * the stateless harness, once in the session-bearing one.
  */
-function buildServer(events: AmplitudeEvent[]): McpServer {
+function buildServer(
+  events: AmplitudeEvent[],
+  opts: InstrumentServerOptions = { userId: 'real-user-1', authType: 'oauth' },
+): McpServer {
   const analytics = new AmplitudeMCPAnalytics({
     amplitude: { track: (e: AmplitudeEvent) => events.push(e), flush: () => undefined },
     serverName: 'real-transport-mcp',
@@ -65,9 +69,10 @@ function buildServer(events: AmplitudeEvent[]): McpServer {
     analytics.instrumentTool(
       async () => ({ content: [{ type: 'text' as const, text: 'pong' }] }),
       { name: 'ping' },
+      { resolveIdentity: opts.resolveIdentity },
     ),
   );
-  analytics.instrumentServer(server, { userId: 'real-user-1', authType: 'oauth' });
+  analytics.instrumentServer(server, opts);
   return server;
 }
 
@@ -85,7 +90,7 @@ async function listen(
  * Stateless: `sessionIdGenerator: undefined`, and a fresh transport + server
  * per request — which the SDK requires, not merely permits.
  */
-async function statelessHarness(): Promise<Harness> {
+async function statelessHarness(opts?: InstrumentServerOptions): Promise<Harness> {
   const events: AmplitudeEvent[] = [];
   const { http, url } = await listen((req, res) => {
     // A stateless deployment has no per-connection stream to offer, so it
@@ -95,7 +100,7 @@ async function statelessHarness(): Promise<Harness> {
       return;
     }
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    const server = buildServer(events);
+    const server = buildServer(events, opts);
     server
       .connect(transport)
       .then(() => transport.handleRequest(req, res))
@@ -111,7 +116,7 @@ async function statelessHarness(): Promise<Harness> {
 }
 
 /** Session-bearing: one transport per session, reused by `Mcp-Session-Id`. */
-async function sessionHarness(): Promise<Harness> {
+async function sessionHarness(opts?: InstrumentServerOptions): Promise<Harness> {
   const events: AmplitudeEvent[] = [];
   const transports = new Map<string, StreamableHTTPServerTransport>();
   const { http, url } = await listen((req, res) => {
@@ -128,7 +133,7 @@ async function sessionHarness(): Promise<Harness> {
       } else {
         const id = randomUUID();
         transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => id });
-        await buildServer(events).connect(transport);
+        await buildServer(events, opts).connect(transport);
         transports.set(id, transport);
       }
       await transport.handleRequest(req, res);
@@ -226,10 +231,11 @@ describe('real Streamable HTTP transport — session-bearing', () => {
         await client.connect(transport);
         await client.callTool({ name: 'ping', arguments: {} });
         expect(transport.sessionId).toBeDefined();
+        const sessionDigest = digest(transport.sessionId!);
         const sessionProps = only(h.events, '[MCP] Session Initialized')
-          .map(propsOf).find((props) => props['[MCP] Session ID'] === transport.sessionId);
+          .map(propsOf).find((props) => props['[MCP] Session ID'] === sessionDigest);
         const calls = only(h.events, '[MCP] Tool Call Response')
-          .map(propsOf).filter((props) => props['[MCP] Session ID'] === transport.sessionId);
+          .map(propsOf).filter((props) => props['[MCP] Session ID'] === sessionDigest);
         const protocol = sessionProps?.['[MCP] Protocol Version'];
         expect(protocol).toEqual(expect.stringMatching(/^2025-/));
         expect(calls).toHaveLength(1);
@@ -275,6 +281,65 @@ describe('real Streamable HTTP transport — session-bearing', () => {
     expect(propsOf(ended[0])['[MCP] Session ID']).toBe(sessionId);
     expect(propsOf(ended[0])).toHaveProperty('[MCP] Session Duration');
   });
+
+  it.each([
+    { name: 'no host identity', resolveIdentity: undefined },
+    { name: 'resolveIdentity', resolveIdentity: () => ({ userId: 'resolved-user' }) },
+  ])('emits only session digests with $name', async ({ resolveIdentity }) => {
+    const h = await sessionHarness({ resolveIdentity });
+    cleanup.push(h.close);
+    const sessions = [];
+    for (let i = 0; i < 2; i++) {
+      const client = new Client({ name: 'real-client', version: '4.5.6' });
+      const transport = new StreamableHTTPClientTransport(h.url);
+      await client.connect(transport);
+      cleanup.push(() => client.close());
+      await client.listTools();
+      await client.callTool({ name: 'ping', arguments: {} });
+      expect(transport.sessionId).toBeDefined();
+      const rawId = transport.sessionId!;
+      sessions.push({ rawId, sessionDigest: digest(rawId) });
+      await client.close();
+    }
+    await h.close();
+    cleanup = [];
+
+    expect(sessions[0]?.sessionDigest).not.toBe(sessions[1]?.sessionDigest);
+    for (const { rawId, sessionDigest } of sessions) {
+      const userId = resolveIdentity ? 'resolved-user' : `session-id:${sessionDigest}`;
+      const sessionEvents = h.events.filter((event) => propsOf(event)['[MCP] Session ID'] === sessionDigest);
+      expect(sessionEvents.map((event) => event.event_type).sort()).toEqual([
+        '[MCP] Session Ended', '[MCP] Session Initialized', '[MCP] Tool Call Response', '[MCP] Tools Listed',
+      ]);
+      expect(sessionEvents.map((event) => event.user_id)).toEqual(Array(4).fill(userId));
+      for (const event of h.events) {
+        expect(JSON.stringify(event), event.event_type).not.toContain(rawId);
+      }
+    }
+  });
+});
+
+it('emits only the digest of a host-supplied session id over sessionless HTTP', async () => {
+  const rawId = 'host-managed-session-correlation-id';
+  const h = await statelessHarness({ sessionId: rawId });
+  cleanup.push(h.close);
+  const client = await connectClient(h.url);
+  cleanup.push(() => client.close());
+  await client.listTools();
+  await client.callTool({ name: 'ping', arguments: {} });
+  await client.close();
+  await h.close();
+  cleanup = [];
+
+  expect(h.events.map((event) => event.event_type).sort()).toEqual([
+    '[MCP] Session Initialized', '[MCP] Tool Call Response', '[MCP] Tools Listed',
+  ]);
+  const sessionDigest = digest(rawId);
+  for (const event of h.events) {
+    expect(propsOf(event)['[MCP] Session ID']).toBe(sessionDigest);
+    expect(event.user_id).toBe(`session-id:${sessionDigest}`);
+    expect(JSON.stringify(event), event.event_type).not.toContain(rawId);
+  }
 });
 
 it.each([

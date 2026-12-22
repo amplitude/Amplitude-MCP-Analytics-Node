@@ -120,8 +120,9 @@ export interface InstrumentServerOptions {
   /**
    * Correlation session id when the host manages sessions itself (e.g. an
    * `Mcp-Session-Id` header validated against an external session store).
-   * Becomes the `[MCP] Session ID` anchor for events from this binding;
-   * a session id carried by the transport still wins when present.
+   * Events emit its SHA-256 digest as `[MCP] Session ID` and as the value
+   * after `session-id:` in the fallback `user_id`. A session id carried by the
+   * transport still wins when present.
    */
   sessionId?: string;
   /**

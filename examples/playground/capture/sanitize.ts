@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { sessionIdDigest } from '../../../src/core/identity.js';
 
 /**
  * Capture-mode sanitization.
@@ -201,7 +202,7 @@ export function sanitizeHeaders(
     if (KEEP_VALUE_HEADERS.has(name)) {
       out[name] = scrubString(value);
     } else if (name === 'mcp-session-id') {
-      out[name] = aliaser.alias('sess', value);
+      out[name] = aliaser.alias('sess', sessionIdDigest(value));
     } else if (PRESENCE_HEADERS.has(name)) {
       out[name] = true;
     }
