@@ -12,6 +12,7 @@ import {
   feedbackToolDefinition,
 } from '../src/core/feedback-tool.js';
 import type { McpExtra, McpServerLike } from '../src/core/mcp.js';
+import { FEEDBACK_COMMENT_MAX } from '../src/tracking/constants.js';
 import type { AmplitudeClientLike, AmplitudeEvent } from '../src/types.js';
 
 function loggerOf(warnings: string[]) {
@@ -246,6 +247,74 @@ describe('registerFeedbackTool', () => {
     while (closers.length > 0) {
       await closers.pop()?.();
     }
+  });
+
+  async function submitFeedback(comment: string, config?: MCPAnalyticsConfig) {
+    const { analytics, tracked } = makeAnalytics(config);
+    const server = new McpServer({ name: 's', version: '1.0.0' });
+    analytics.instrumentServer(server, {
+      userId: 'user-7',
+      extra: { detail: { notes: [comment] } },
+    });
+    analytics.registerFeedbackTool(server, { captureComment: true });
+
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '1.0.0' });
+    closers.push(async () => {
+      await client.close();
+      await server.close();
+    });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+
+    const result = await client.callTool({
+      name: 'submit_feedback',
+      arguments: { helpful: true, comment },
+    });
+    expect(result.isError).toBeUndefined();
+    const submitted = feedbackEvents(tracked);
+    expect(submitted).toHaveLength(1);
+    return submitted[0]?.event_properties;
+  }
+
+  it('redacts built-in PII in feedback comments and extra by default', async () => {
+    const properties = await submitFeedback('Contact feedback@example.com');
+
+    expect(properties).toMatchObject({
+      '[MCP] Feedback Comment': 'Contact [email]',
+      detail: { notes: ['Contact [email]'] },
+    });
+  });
+
+  it('applies custom rules and honors redactPii: false in feedback comments and extra', async () => {
+    const properties = await submitFeedback(
+      'feedback@example.com pattern-marker function-marker',
+      new MCPAnalyticsConfig({
+        redactPii: false,
+        customRedactionPatterns: [{ pattern: 'pattern-marker', replacement: '[pattern]' }],
+        customRedactionFn: (text) => text.replace('function-marker', '[function]'),
+      }),
+    );
+
+    expect(properties).toMatchObject({
+      '[MCP] Feedback Comment': 'feedback@example.com [pattern] [function]',
+      detail: { notes: ['feedback@example.com [pattern] [function]'] },
+    });
+  });
+
+  it('caps the feedback comment after a redaction replacement expands it', async () => {
+    const replacement = 'x'.repeat(FEEDBACK_COMMENT_MAX + 1);
+    const properties = await submitFeedback(
+      'pattern-marker',
+      new MCPAnalyticsConfig({
+        customRedactionPatterns: [{ pattern: 'pattern-marker', replacement }],
+      }),
+    );
+
+    expect(properties).toMatchObject({
+      '[MCP] Feedback Comment': replacement.slice(0, FEEDBACK_COMMENT_MAX),
+      detail: { notes: [replacement] },
+    });
   });
 
   it('warns and does nothing for a low-level server', () => {

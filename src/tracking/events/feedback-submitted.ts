@@ -1,5 +1,6 @@
 /** The opt-in feedback event — `[MCP] Feedback Submitted`. */
 import type { McpToolContext } from '../../context/types.js';
+import type { PrivacyConfig } from '../../core/privacy.js';
 import type { AmplitudeClientLike } from '../../types.js';
 import { EVENT_PROPERTY_KEYS as K, FEEDBACK_SUBMITTED } from '../constants.js';
 import { trackToolEvent } from '../track-tool-event.js';
@@ -12,7 +13,7 @@ export interface FeedbackSubmittedFields {
   toolNames?: readonly string[];
   /** Whether the user supplied a comment. True even when redaction drops the text. */
   hasComment: boolean;
-  /** Redacted comment text. Omitted when capture is off, or the sanitizer drops it. */
+  /** Sanitized comment text. Omitted when capture is off, or the sanitizer drops it. */
   comment?: string;
 }
 
@@ -27,6 +28,7 @@ export function emitFeedbackSubmitted(
   amplitude: AmplitudeClientLike,
   ctx: McpToolContext,
   fields: FeedbackSubmittedFields,
+  options?: { privacy?: PrivacyConfig },
 ): void {
   const properties: Record<string, unknown> = {
     [K.feedbackHelpful]: fields.helpful,
@@ -42,5 +44,5 @@ export function emitFeedbackSubmitted(
     properties[K.feedbackComment] = fields.comment;
   }
 
-  trackToolEvent(amplitude, ctx, FEEDBACK_SUBMITTED, properties);
+  trackToolEvent(amplitude, ctx, FEEDBACK_SUBMITTED, properties, options);
 }
