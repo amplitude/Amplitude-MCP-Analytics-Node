@@ -240,9 +240,9 @@ export class AmplitudeMCPAnalytics {
       this._ownsClient = false;
     } else if (options.apiKey != null) {
       const amplitudeNode = tryRequire('@amplitude/analytics-node') as
-        | (AmplitudeClientLike & { init?: (apiKey: string) => unknown })
+        | { createInstance?: () => AmplitudeClientLike & { init: (apiKey: string) => unknown } }
         | null;
-      if (amplitudeNode == null || typeof amplitudeNode.init !== 'function') {
+      if (amplitudeNode == null || typeof amplitudeNode.createInstance !== 'function') {
         if (isBundlerEnvironment) {
           throw new ConfigurationError(
             'Could not resolve @amplitude/analytics-node (likely a bundler environment such as Turbopack or Webpack). ' +
@@ -253,8 +253,9 @@ export class AmplitudeMCPAnalytics {
           '@amplitude/analytics-node is required. Install it as a dependency: npm install @amplitude/analytics-node',
         );
       }
-      amplitudeNode.init(options.apiKey);
-      rawAmplitude = amplitudeNode;
+      const instance = amplitudeNode.createInstance();
+      instance.init(options.apiKey);
+      rawAmplitude = instance;
       this._ownsClient = true;
     } else {
       throw new ConfigurationError(
