@@ -2,7 +2,7 @@
 // Source: src/core/privacy.ts
 // Adaptations:
 //   - Kept the domain-agnostic redaction primitives verbatim: the email
-//     pattern, SSN / credit-card / IP patterns, base64-image detection and
+//     pattern, SSN / IP patterns, base64-image detection and
 //     redaction (isBase64DataUrl, isValidUrl, isRawBase64,
 //     redactBase64Content), the content hash (createContentHash),
 //     compileCustomRedactionPatterns, and fail-closed custom redaction.
@@ -21,6 +21,9 @@
 //     International numbers allow spaces, dots, dashes, and parentheses
 //     between digits while keeping the 7–15 digit E.164 bound. Upstream only
 //     matches an uninterrupted `+` digit run, which left `+44 20 7946 0958`.
+//   - Credit-card redaction accepts 13–19 digits with optional single spaces,
+//     dashes, or dots and requires a valid Luhn checksum. If needed it tries
+//     shorter prefixes at separator boundaries, preserving the suffix.
 //   - IPv6 matching accepts compressed forms (`2001:db8::`, `2001:db8::1:2`)
 //     that upstream's regex splits or misses. Scope operators (`std::vector`,
 //     `a[::2]`) stay excluded, and a bare `::` is still not an address.
@@ -56,7 +59,7 @@ const EMAIL_RE = new RegExp(
 // `\b` sits between the space and `(`, and the old pattern started at the
 // first digit, leaving `Call ([phone]`.
 const PHONE_RE = /(?<!\w)\(?\d{3}\)?[-. ]?\d{3}[-. ]?\d{4}\b/g;
-const CREDIT_CARD_RE = /\b(?:\d{4}[-\s]?){3}\d{4}\b/g;
+const CREDIT_CARD_RE = /\b\d(?:[ .-]?\d){12,18}\b/g;
 const SSN_RE = /\b\d{3}-\d{2}-\d{4}\b/g;
 const SSN_SPACE_RE = /\b\d{3} \d{2} \d{4}\b/g;
 const IPV4_RE = /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g;
@@ -122,6 +125,33 @@ export function redactBase64Content(value: unknown): unknown {
   return value;
 }
 
+function passesLuhn(digits: string): boolean {
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    const digit = digits.charCodeAt(i) - 48;
+    const value = double ? digit * 2 : digit;
+    sum += value > 9 ? value - 9 : value;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+
+function redactCreditCardCandidate(candidate: string): string {
+  const digits = candidate.replace(/\D/g, '');
+  if (passesLuhn(digits)) return '[credit_card]';
+
+  let digitCount = digits.length;
+  for (let i = candidate.length - 1; i >= 0 && digitCount >= 13; i--) {
+    if (/\d/.test(candidate.charAt(i))) {
+      digitCount--;
+    } else if (passesLuhn(digits.slice(0, digitCount))) {
+      return `[credit_card]${candidate.slice(i)}`;
+    }
+  }
+  return candidate;
+}
+
 /** @internal */
 export function redactPiiPatterns(text: unknown): string {
   // No-op for non-string inputs. Callers sometimes forward content that
@@ -132,11 +162,11 @@ export function redactPiiPatterns(text: unknown): string {
   }
   let result = text;
   result = result.replace(EMAIL_RE, '[email]');
+  result = result.replace(CREDIT_CARD_RE, redactCreditCardCandidate);
   // International before the domestic pattern, so `+1 (415) 555-2671` is one
   // token instead of a leftover `+1` plus a domestic match.
   result = result.replace(INTL_PHONE_RE, '[phone]');
   result = result.replace(PHONE_RE, '[phone]');
-  result = result.replace(CREDIT_CARD_RE, '[credit_card]');
   result = result.replace(SSN_RE, '[ssn]');
   result = result.replace(SSN_SPACE_RE, '[ssn]');
   result = result.replace(IPV4_RE, '[ip_address]');

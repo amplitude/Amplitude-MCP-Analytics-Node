@@ -109,6 +109,45 @@ describe('redactPiiPatterns', () => {
     );
   });
 
+  it.each([
+    '4222222222222',
+    '4222 2222 2222 2',
+    '4222-2222-2222-2',
+    '378282246310005',
+    '3782 822463 10005',
+    '3782-822463-10005',
+    '4111111111111111',
+    '4111 1111 1111 1111',
+    '4111-1111-1111-1111',
+    '4111.1111.1111.1111',
+    '411 111 1111 111111',
+    '4000000000000000006',
+    '4000 0000 0000 0000 006',
+    '4000-0000-0000-0000-006',
+  ])('redacts a Luhn-valid card: %s', (card) => {
+    expect(redactPiiPatterns(card)).toBe('[credit_card]');
+  });
+
+  it('redacts the longest Luhn-valid leading prefix ending at a separator', () => {
+    expect(redactPiiPatterns('4111 1111 1111 1111 123')).toBe('[credit_card] 123');
+    expect(redactPiiPatterns('4111-1111-1111-1111-3.23')).toBe('[credit_card].23');
+  });
+
+  it.each([
+    '4111 1111 1111 1112',
+    '4111111111111112',
+    '4111111111111111123',
+    '40000000000000000060',
+    'account4111111111111111',
+    '4111111111111111_id',
+  ])('leaves non-card numbers intact: %s', (number) => {
+    expect(redactPiiPatterns(number)).toBe(number);
+  });
+
+  it('redacts a card adjacent to non-ASCII letters', () => {
+    expect(redactPiiPatterns('卡4111111111111111号')).toBe('卡[credit_card]号');
+  });
+
   it('does not treat scope-resolution operators as IPv6', () => {
     expect(redactPiiPatterns('std::vector and a[::2]')).toBe('std::vector and a[::2]');
   });
