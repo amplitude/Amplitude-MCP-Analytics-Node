@@ -17,9 +17,11 @@
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CallToolRequestSchema, ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AmplitudeMCPAnalytics } from '../src/client.js';
 import { MCPAnalyticsConfig } from '../src/config.js';
 import type { AmplitudeEvent } from '../src/types.js';
@@ -158,6 +160,35 @@ describe('[MCP] Tool Call Rejected — real McpServer', () => {
     expect(h.events(RESPONSE)).toHaveLength(0);
   });
 
+  it('omits the argument quoted by an input validator from rejection telemetry', async () => {
+    const marker = 'schema-marker-pomegranate';
+    h.server.tool(
+      'validate',
+      {
+        text: z.string().superRefine((text, ctx) => {
+          ctx.addIssue({ code: 'custom', message: `Unsupported value: ${text}` });
+        }),
+      },
+      async () => ok,
+    );
+
+    const result = await h.client.callTool({ name: 'validate', arguments: { text: marker } });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain(marker);
+    const [rejected] = h.events(REJECTED);
+    expect(h.events(REJECTED)).toHaveLength(1);
+    expect(rejected?.event_properties).toMatchObject({
+      '[MCP] Error Message': 'Tool call rejected before the tool ran',
+      '[MCP] Rejection Reason': 'schema_validation',
+      '[MCP] Error Code': '-32602',
+      '[MCP] Error Type': 'protocol_error',
+      '[MCP] Response Duration': expect.any(Number),
+    });
+    expect(rejected?.event_properties?.['[MCP] Response Size']).toBeGreaterThan(0);
+    expect(JSON.stringify(rejected)).not.toContain(marker);
+  });
+
   it('recovers the JSON-RPC code, which SDKs >= 1.21 keep only in the message', async () => {
     await call(h, 'made_up_tool');
 
@@ -186,6 +217,8 @@ describe('[MCP] Tool Call Rejected — real McpServer', () => {
     expect(unknown?.['[MCP] Rejection Reason']).toBe('unknown_tool');
     expect(disabled?.['[MCP] Rejection Reason']).toBe('disabled_tool');
     expect(invalid?.['[MCP] Rejection Reason']).toBe('schema_validation');
+    expect(unknown?.['[MCP] Error Message']).toContain('Tool made_up_tool not found');
+    expect(disabled?.['[MCP] Error Message']).toContain('Tool off disabled');
   });
 
   it('keeps Rejection Reason when sanitizeErrorMessage drops the message', async () => {
@@ -276,16 +309,50 @@ describe('[MCP] Tool Call Rejected — real McpServer', () => {
   });
 
   it('routes the rejection message through sanitizeErrorMessage', async () => {
-    // SDK >= 1.21 quotes the offending argument value in validation errors, so
-    // this path can carry caller-supplied data.
-    const sanitized = await harness(
-      new MCPAnalyticsConfig({ sanitizeErrorMessage: () => '<redacted>' }),
-    );
+    const sanitizeErrorMessage = vi.fn(() => '<redacted>');
+    const sanitized = await harness(new MCPAnalyticsConfig({ sanitizeErrorMessage }));
     await call(sanitized, 'echo', { text: 123 });
 
     const [rejected] = sanitized.events(REJECTED);
+    expect(sanitizeErrorMessage).toHaveBeenCalledWith('Tool call rejected before the tool ran');
     expect(rejected?.event_properties?.['[MCP] Error Message']).toBe('<redacted>');
     // Classification survives sanitization — it is what remains segmentable.
     expect(rejected?.event_properties?.['[MCP] Error Type']).toBe('protocol_error');
   });
+});
+
+it('omits the low-level Server error message from unrecognized rejection telemetry', async () => {
+  const marker = 'protocol-marker-pomegranate';
+  const tracked: AmplitudeEvent[] = [];
+  const analytics = new AmplitudeMCPAnalytics({
+    amplitude: { track: (e: AmplitudeEvent) => tracked.push(e), flush: () => undefined },
+    serverName: 'test-mcp',
+    serverVersion: '9.9.9',
+  });
+  const server = new Server({ name: 'test-mcp', version: '9.9.9' }, { capabilities: { tools: {} } });
+  server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
+    throw new McpError(ErrorCode.InvalidParams, `Unsupported value: ${params.arguments?.text}`);
+  });
+  analytics.instrumentServer(server, { userId: 'user-1' });
+
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  await expect(
+    client.callTool({ name: 'validate', arguments: { text: marker } }),
+  ).rejects.toThrow(marker);
+
+  const rejections = tracked.filter((e) => e.event_type === REJECTED);
+  const [rejected] = rejections;
+  expect(rejections).toHaveLength(1);
+  expect(rejected?.event_properties).toMatchObject({
+    '[MCP] Error Message': 'Tool call rejected before the tool ran',
+    '[MCP] Rejection Reason': 'unrecognized',
+    '[MCP] Error Code': '-32602',
+    '[MCP] Error Type': 'protocol_error',
+    '[MCP] Error Fingerprint': expect.any(String),
+    '[MCP] Response Duration': expect.any(Number),
+  });
+  expect(rejected?.event_properties?.['[MCP] Response Size']).toBeGreaterThan(0);
+  expect(JSON.stringify(rejected)).not.toContain(marker);
 });

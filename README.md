@@ -529,11 +529,15 @@ are unaffected.
 
 ### Redacting error messages
 
-`[MCP] Error Message` carries free text the SDK didn't compose — a failing tool's
-own message, or the MCP SDK's input-validation text, which quotes the rejected
-argument value. Either may contain end-user data. `sanitizeErrorMessage` rewrites
-or drops it before emission, on every event that carries it. These events also
-emit `[MCP] Error Message Normalized` when the sanitized and content-redacted message is non-empty:
+For `schema_validation` and `unrecognized` tool-call rejections,
+`[MCP] Error Message` is set to `Tool call rejected before the tool ran`, with no
+caller-supplied text. For `unknown_tool` and `disabled_tool` rejections it keeps
+the MCP SDK's message. Errors from tool responses and tool listings also keep
+their own messages, which may contain end-user data.
+
+`sanitizeErrorMessage` can rewrite or drop the message before emission on every
+event that carries it. These events also emit `[MCP] Error Message Normalized`
+when the sanitized and content-redacted message is non-empty:
 
 ```ts
 createMcpAnalytics({

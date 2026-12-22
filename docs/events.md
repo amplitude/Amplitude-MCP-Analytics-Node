@@ -569,7 +569,7 @@ reserved key that per-tool dashboards slice on.
 | `[MCP] Attempted Tool Name` | string | always | `params.name` as sent by the client — unvalidated input, capped at **200** characters |
 | `[MCP] Rejection Reason` | string | always | Why the call was rejected: `unknown_tool`, `disabled_tool`, `schema_validation`, or `unrecognized` — see [Telling rejections apart](#telling-rejections-apart) |
 | `[MCP] Is Error` | boolean | always | Always `true` — every rejection is a failure |
-| `[MCP] Error Message` | string | unless dropped by [`sanitizeErrorMessage`](#redacting-mcp-error-message) | Message of the classified error, as the client saw it (e.g. `MCP error -32602: Tool foo not found`), then passed through [built-in PII redaction](#redacting-mcp-error-message) |
+| `[MCP] Error Message` | string | unless dropped by [`sanitizeErrorMessage`](#redacting-mcp-error-message) | `Tool call rejected before the tool ran` for `schema_validation` and `unrecognized`, with no caller-supplied text; the MCP SDK's message for `unknown_tool` and `disabled_tool`. Both go through [sanitization and redaction](#redacting-mcp-error-message) |
 | `[MCP] Error Code` | string | when recoverable | The JSON-RPC error code the client received (e.g. `-32602` invalid params, `-32601` method not found). SDKs >= 1.21 discard the numeric code and keep it only in the message text, so it is parsed back out from there; absent when neither source yields one |
 | `[MCP] Error Type` | string | always | Always `protocol_error` — see [Error classification](#error-classification) |
 | `[MCP] Error Fingerprint` | string | when rejection arrived as a thrown error | Existing classified fingerprint; absent for in-band rejections |
@@ -582,9 +582,8 @@ reserved key that per-tool dashboards slice on.
 
 The MCP SDK raises `InvalidParams` for every pre-dispatch failure, so all three
 causes arrive with the **same** `[MCP] Error Code` (`-32602`) and the same
-`[MCP] Error Type` (`protocol_error`). Neither one distinguishes them, and the
-difference otherwise survives only in the message text — which
-[`sanitizeErrorMessage`](#redacting-mcp-error-message) may rewrite or drop.
+`[MCP] Error Type` (`protocol_error`). Neither one distinguishes them, and
+`[MCP] Error Message` may be fixed, rewritten, or dropped.
 
 `[MCP] Rejection Reason` carries the cause structurally instead. It contains no
 caller data, so it is unaffected by sanitization:
@@ -736,11 +735,12 @@ differ from the normalized raw message used to compute the fingerprint.
 
 ### Redacting `[MCP] Error Message`
 
-`[MCP] Error Message` carries free text the SDK did
-not compose. For an in-band `isError` result it is the result's own message; for
-a rejection on SDKs >= 1.21 it is the MCP SDK's validation text, which quotes the
-offending argument value. Either can contain end-user data that no server code
-deliberately sent — `No subscriber found for "jane@example.com"`.
+For `schema_validation` and `unrecognized` tool-call rejections,
+`[MCP] Error Message` is set to `Tool call rejected before the tool ran`, with no
+caller-supplied text. `unknown_tool` and `disabled_tool` rejections keep the MCP
+SDK's message. Tool responses and tool listings also keep their own error
+messages. These original messages can contain end-user data — for example,
+`No subscriber found for "jane@example.com"`.
 
 `[MCP] Error Message Normalized` is derived from that text after sanitization and content redaction.
 `sanitizeErrorMessage` rewrites or drops the message before either property is emitted.

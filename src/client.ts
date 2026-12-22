@@ -59,6 +59,7 @@ import { isBundlerEnvironment, tryRequire } from './utils/resolve-module.js';
 
 /** Marks a server whose `connect` we've already wrapped, to stay idempotent. */
 const INSTRUMENTED = Symbol.for('amplitude.mcp.instrumented');
+const FIXED_REJECTION_MESSAGE = 'Tool call rejected before the tool ran';
 
 function recordHandshakeClient(ctx: McpServerContext, clientInfo: unknown): void {
   ctx.client = {
@@ -728,7 +729,10 @@ export class AmplitudeMCPAnalytics {
               // -32602, so this is the only thing that separates them once
               // `sanitizeErrorMessage` has had a say over the message.
               rejectionReason: rejection.reason,
-              errorMessage: rejection.message,
+              errorMessage:
+                rejection.reason === 'schema_validation' || rejection.reason === 'unrecognized'
+                  ? FIXED_REJECTION_MESSAGE
+                  : rejection.message,
               // Pre-dispatch `tools/call` failures are JSON-RPC protocol errors,
               // so the JSON-RPC code rides `[MCP] Error Code` — omitted rather
               // than guessed when the SDK kept no recoverable code, leaving
