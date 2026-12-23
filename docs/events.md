@@ -659,11 +659,15 @@ in the conversation unless the user raises it.
 | `[MCP] Feedback Solicited` | boolean | when the agent sent a boolean | `true` when the agent asked, `false` when the user volunteered it. Omitted rather than guessed |
 | `[MCP] Feedback Tool Names` | string[] | when at least one name matched the server's registry | Up to 8 names, deduplicated, in the order given. Names that are not registered on that server are dropped. Omitted entirely when the registry cannot be read |
 | `[MCP] Feedback Has Comment` | boolean | always | `true` when comment capture is on and the user supplied a non-empty comment, including when redaction then drops the text |
-| `[MCP] Feedback Comment` | string | when comment capture is on and the text survived redaction | Capped at 500 characters, then passed through [`sanitizeErrorMessage`](#redacting-mcp-error-message). Absent when `captureComment` is left at its default `false` |
+| `[MCP] Feedback Comment` | string | when comment capture is on and the text survived redaction | Capped at 500 characters, passed through [`sanitizeErrorMessage`](#redacting-mcp-error-message) and the client's redaction configuration, then capped again at 500 characters. Absent when `captureComment` is left at its default `false` |
 
 `comment` is off by default, and the field is then absent from the tool schema
 so the agent is not asked for free text. Turn it on with
 `registerFeedbackTool(server, { captureComment: true })`.
+
+Both `[MCP] Feedback Comment` and `extra` values on this event run through the
+client's [redaction configuration](../README.md#privacy-and-redaction), including
+the `redactPii` setting and any custom patterns or function.
 
 `unrecognized` is the deliberate catch-all whenever the cause cannot be
 established: a low-level `Server` (which has no registry) whose message wording

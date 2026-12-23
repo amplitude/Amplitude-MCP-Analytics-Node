@@ -464,6 +464,7 @@ export class AmplitudeMCPAnalytics {
         return scope != null ? scope.clientInfoResolver : this._clientInfoResolver;
       },
       sanitizeErrorMessage: this.config.sanitizeErrorMessage,
+      privacy: this._privacy,
       logger: getLogger(this._amplitude),
     };
   }
