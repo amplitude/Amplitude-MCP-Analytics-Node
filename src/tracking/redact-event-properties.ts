@@ -5,13 +5,13 @@
  * error messages, and feedback comments) pass through unchanged so attribution stays intact.
  * Every other value — `extra`, caller properties, `[MCP] Rationale`,
  * `[MCP] Error Message`, `[MCP] Feedback Comment` and `[MCP] Param:` derived strings — is redacted.
- * `[MCP] Error Message Normalized` is derived only from the redacted message.
+ * `[MCP] Error Message Normalized` is derived only from the redacted, capped message.
  *
  * @internal
  */
 import { PrivacyConfig } from '../core/privacy.js';
 import { normalizeMessage } from '../errors.js';
-import { EVENT_PROPERTY_KEYS, FEEDBACK_COMMENT_MAX } from './constants.js';
+import { ERROR_MESSAGE_MAX, EVENT_PROPERTY_KEYS, FEEDBACK_COMMENT_MAX } from './constants.js';
 import type { TrackEventOptions } from './types.js';
 
 /** Built-in PII patterns, used when a caller does not pass a policy. */
@@ -64,6 +64,8 @@ export function redactFreeformProperties(
       const comment = redacted.slice(0, FEEDBACK_COMMENT_MAX);
       if (comment.trim().length === 0) continue;
       out[key] = comment;
+    } else if (key === EVENT_PROPERTY_KEYS.errorMessage && typeof redacted === 'string') {
+      out[key] = redacted.slice(0, ERROR_MESSAGE_MAX);
     } else {
       out[key] = redacted;
     }

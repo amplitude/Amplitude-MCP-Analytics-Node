@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { sessionIdDigest } from '../../src/core/identity.js';
 import { createServerContext } from '../../src/context/index.js';
 import { ConfigurationError } from '../../src/exceptions.js';
 import { trackServerEvent } from '../../src/tracking/track-server-event.js';
@@ -39,7 +40,7 @@ describe('trackServerEvent', () => {
     expect(event?.user_id).toBe('u1');
     expect(event?.groups).toEqual({ 'org id': '36958' });
     expect(event?.event_properties).toMatchObject({
-      '[MCP] Session ID': 'sess-1',
+      '[MCP] Session ID': sessionIdDigest('sess-1'),
       '[MCP] Server Name': 'my-server',
       '[MCP] Client Name': 'unknown',
     });
@@ -59,7 +60,7 @@ describe('trackServerEvent', () => {
     const event = tracked[0];
     expect(event?.event_properties?.['query type']).toBe('cohort');
     expect(event?.event_properties?.['[MCP] Client Name']).toBe('custom-client-name'); // caller wins
-    expect(event?.event_properties?.['[MCP] Session ID']).toBe('sess-1');
+    expect(event?.event_properties?.['[MCP] Session ID']).toBe(sessionIdDigest('sess-1'));
   });
 
   it('omits the ctx.extra bag when dropExtraProps is set', () => {

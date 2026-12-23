@@ -9,6 +9,7 @@
  */
 import { clientNameSource, clientString, resolveClientFamily } from '../context/client-attribution.js';
 import type { McpServerContext, McpToolContext } from '../context/types.js';
+import { sessionIdDigest } from '../core/identity.js';
 import { EVENT_PROPERTY_KEYS, NO_SESSION, UNKNOWN } from './constants.js';
 import type { AmplitudeFields, DefaultServerFields, DefaultToolFields } from './types.js';
 
@@ -23,7 +24,7 @@ export function ctxToAmplitudeFields(ctx: McpServerContext): AmplitudeFields<Def
   const client = ctx.client;
   const { family, surface, familySource } = resolveClientFamily(client);
   const eventFields: DefaultServerFields = {
-    sessionId: ctx.anchor.type === 'session-id' ? ctx.anchor.value : NO_SESSION,
+    sessionId: ctx.anchor.type === 'session-id' ? sessionIdDigest(ctx.anchor.value) : NO_SESSION,
     clientName: clientString(client?.name) ?? UNKNOWN,
     clientNameSource: clientNameSource(client),
     clientFamily: family,

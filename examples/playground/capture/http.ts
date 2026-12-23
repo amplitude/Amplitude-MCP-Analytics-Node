@@ -6,6 +6,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { createMcpHandler } from '@modelcontextprotocol/server';
+import { sessionIdDigest } from '../../../src/core/identity.js';
 import { createPlayground, type Playground } from '../server.js';
 import { createV2ServerFactory } from './v2-server.js';
 import { captureAls } from './context.js';
@@ -272,7 +273,7 @@ export async function startCaptureHttp(options: CaptureHttpOptions): Promise<Run
       await recordRequest(
         req,
         [],
-        sessionId === undefined ? 'none' : recorder.aliaser.alias('sess', sessionId),
+        sessionId === undefined ? 'none' : recorder.aliaser.alias('sess', sessionIdDigest(sessionId)),
         requestAlias,
       );
       if (existing == null) {
@@ -290,7 +291,7 @@ export async function startCaptureHttp(options: CaptureHttpOptions): Promise<Run
       return;
     }
     const messages = Array.isArray(parsed) ? parsed : [parsed];
-    const connection = sessionId === undefined ? 'pending' : recorder.aliaser.alias('sess', sessionId);
+    const connection = sessionId === undefined ? 'pending' : recorder.aliaser.alias('sess', sessionIdDigest(sessionId));
     await recordRequest(req, messages, connection, requestAlias);
 
     if (messages.some((message) => isInitializeRequest(message))) {
@@ -364,7 +365,7 @@ export async function startCaptureHttp(options: CaptureHttpOptions): Promise<Run
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (id) => {
-        const sessionAlias = rec.aliaser.alias('sess', id);
+        const sessionAlias = rec.aliaser.alias('sess', sessionIdDigest(id));
         session.sessionAlias = sessionAlias;
         ctx.connection = sessionAlias;
         map.set(id, session);
@@ -375,7 +376,7 @@ export async function startCaptureHttp(options: CaptureHttpOptions): Promise<Run
     transport.onclose = () => {
       const id = transport.sessionId;
       if (id === undefined || !map.delete(id)) return;
-      void rec.lifecycle({ event: 'session-close', session: rec.aliaser.alias('sess', id) });
+      void rec.lifecycle({ event: 'session-close', session: rec.aliaser.alias('sess', sessionIdDigest(id)) });
     };
     await server.connect(transport);
     wrapTransport(transport, ctx, rec);
