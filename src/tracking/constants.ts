@@ -17,6 +17,8 @@ export const TOOL_CALL_REJECTED = '[MCP] Tool Call Rejected';
  *  capped to keep property payloads bounded. */
 export const ATTEMPTED_TOOL_NAME_MAX = 200;
 
+export const ERROR_MESSAGE_MAX = 500;
+
 /**
  * Default server connection / capability events. `[MCP] Session Initialized`
  * tracks the `initialize` handshake, so it fires wherever one happens —
