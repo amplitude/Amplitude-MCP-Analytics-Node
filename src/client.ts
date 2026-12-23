@@ -120,8 +120,9 @@ export interface InstrumentServerOptions {
   /**
    * Correlation session id when the host manages sessions itself (e.g. an
    * `Mcp-Session-Id` header validated against an external session store).
-   * Becomes the `[MCP] Session ID` anchor for events from this binding;
-   * a session id carried by the transport still wins when present.
+   * Events emit its SHA-256 digest as `[MCP] Session ID` and as the value
+   * after `session-id:` in the fallback `user_id`. A session id carried by the
+   * transport still wins when present.
    */
   sessionId?: string;
   /**
@@ -240,9 +241,9 @@ export class AmplitudeMCPAnalytics {
       this._ownsClient = false;
     } else if (options.apiKey != null) {
       const amplitudeNode = tryRequire('@amplitude/analytics-node') as
-        | (AmplitudeClientLike & { init?: (apiKey: string) => unknown })
+        | { createInstance?: () => AmplitudeClientLike & { init: (apiKey: string) => unknown } }
         | null;
-      if (amplitudeNode == null || typeof amplitudeNode.init !== 'function') {
+      if (amplitudeNode == null || typeof amplitudeNode.createInstance !== 'function') {
         if (isBundlerEnvironment) {
           throw new ConfigurationError(
             'Could not resolve @amplitude/analytics-node (likely a bundler environment such as Turbopack or Webpack). ' +
@@ -253,8 +254,9 @@ export class AmplitudeMCPAnalytics {
           '@amplitude/analytics-node is required. Install it as a dependency: npm install @amplitude/analytics-node',
         );
       }
-      amplitudeNode.init(options.apiKey);
-      rawAmplitude = amplitudeNode;
+      const instance = amplitudeNode.createInstance();
+      instance.init(options.apiKey);
+      rawAmplitude = instance;
       this._ownsClient = true;
     } else {
       throw new ConfigurationError(

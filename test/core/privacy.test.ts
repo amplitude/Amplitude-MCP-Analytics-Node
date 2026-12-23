@@ -158,6 +158,23 @@ describe('redactPiiPatterns', () => {
     expect(redactPiiPatterns('write test@пример.рф')).toBe('write [email]');
   });
 
+  it('redacts emails immediately followed by digits or underscores', () => {
+    expect(redactPiiPatterns('alice@example.com1')).toBe('[email]1');
+    expect(redactPiiPatterns('alice@example.com_id')).toBe('[email]_id');
+    expect(redactPiiPatterns('alice@mail.example.com_1')).toBe('[email]_1');
+    expect(redactPiiPatterns('alice@mail.example.com1')).toBe('[email]1');
+  });
+
+  it('keeps standard emails, non-emails, and longer alphabetic TLDs behaving as expected', () => {
+    expect(redactPiiPatterns('alice@example.com')).toBe('[email]');
+    expect(redactPiiPatterns('alice@example.company')).toBe('[email]');
+    expect(redactPiiPatterns('alice@example')).toBe('alice@example');
+    expect(redactPiiPatterns('alice@example.c')).toBe('alice@example.c');
+    expect(redactPiiPatterns('not-an-email')).toBe('not-an-email');
+    const overlongTld = `alice@example.${'a'.repeat(64)}`;
+    expect(redactPiiPatterns(overlongTld)).toBe(overlongTld);
+  });
+
   it('matches emails in linear time on long local-part-like runs', () => {
     const run = `${'a.'.repeat(50_000)}`;
     const start = performance.now();
