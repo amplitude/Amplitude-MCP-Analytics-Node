@@ -5,7 +5,13 @@
  * schema validation, again without that prefix.
  */
 import { Client } from '@modelcontextprotocol/client';
-import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
+import {
+  InMemoryTransport,
+  McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
+  Server,
+} from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AmplitudeMCPAnalytics } from '../src/client.js';
@@ -124,6 +130,39 @@ describe('[MCP] Tool Call Rejected — v2 McpServer', () => {
       '[MCP] Error Code': '-32602',
     });
     expect(unknown?.['[MCP] Tool Name']).toBeUndefined();
+    expect(unknown?.['[MCP] Error Message']).toContain('Tool made_up_tool not found');
+    expect(disabled?.['[MCP] Error Message']).toContain('Tool off disabled');
+  });
+
+  it('omits the argument quoted by an input validator from rejection telemetry', async () => {
+    const marker = 'schema-marker-pomegranate';
+    h.server.registerTool(
+      'validate',
+      {
+        inputSchema: {
+          text: z.string().superRefine((text, ctx) => {
+            ctx.addIssue({ code: 'custom', message: `Unsupported value: ${text}` });
+          }),
+        },
+      },
+      async () => ok,
+    );
+
+    const result = await h.client.callTool({ name: 'validate', arguments: { text: marker } });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain(marker);
+    const [rejected] = h.events(REJECTED);
+    expect(h.events(REJECTED)).toHaveLength(1);
+    expect(rejected?.event_properties).toMatchObject({
+      '[MCP] Error Message': 'Tool call rejected before the tool ran',
+      '[MCP] Rejection Reason': 'schema_validation',
+      '[MCP] Error Code': '-32602',
+      '[MCP] Error Type': 'protocol_error',
+      '[MCP] Response Duration': expect.any(Number),
+    });
+    expect(rejected?.event_properties?.['[MCP] Response Size']).toBeGreaterThan(0);
+    expect(JSON.stringify(rejected)).not.toContain(marker);
   });
 
   it('reports a tool failure on Tool Call Response', async () => {
@@ -133,4 +172,43 @@ describe('[MCP] Tool Call Rejected — v2 McpServer', () => {
     expect(h.events(RESPONSE)).toHaveLength(1);
     expect(h.events(RESPONSE)[0]?.event_properties).toMatchObject({ '[MCP] Is Error': true });
   });
+});
+
+it('omits the low-level Server error message from unrecognized rejection telemetry', async () => {
+  const marker = 'protocol-marker-pomegranate';
+  const tracked: AmplitudeEvent[] = [];
+  const analytics = new AmplitudeMCPAnalytics({
+    amplitude: { track: (e: AmplitudeEvent) => tracked.push(e), flush: () => undefined },
+    serverName: 'test-mcp',
+    serverVersion: '9.9.9',
+  });
+  const server = new Server({ name: 'test-mcp', version: '9.9.9' }, { capabilities: { tools: {} } });
+  server.setRequestHandler('tools/call', ({ params }) => {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      `Unsupported value: ${params.arguments?.text}`,
+    );
+  });
+  analytics.instrumentServer(server, { userId: 'user-1' });
+
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  await expect(
+    client.callTool({ name: 'validate', arguments: { text: marker } }),
+  ).rejects.toThrow(marker);
+
+  const rejections = tracked.filter((e) => e.event_type === REJECTED);
+  const [rejected] = rejections;
+  expect(rejections).toHaveLength(1);
+  expect(rejected?.event_properties).toMatchObject({
+    '[MCP] Error Message': 'Tool call rejected before the tool ran',
+    '[MCP] Rejection Reason': 'unrecognized',
+    '[MCP] Error Code': '-32602',
+    '[MCP] Error Type': 'protocol_error',
+    '[MCP] Error Fingerprint': expect.any(String),
+    '[MCP] Response Duration': expect.any(Number),
+  });
+  expect(rejected?.event_properties?.['[MCP] Response Size']).toBeGreaterThan(0);
+  expect(JSON.stringify(rejected)).not.toContain(marker);
 });
