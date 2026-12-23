@@ -141,12 +141,15 @@ describe('playground capture harness', () => {
       const callRequest = (files.get('requests.ndjson') ?? []).find((r) =>
         ((r.messages as Nd[] | undefined) ?? []).some((m) => m === call),
       );
+      const toolProps = (toolEvent?.event as Nd)?.event_properties as Nd;
       if (mode === 'http-session') {
         expect(toolEvent?.connection).toBe(callRequest?.connection);
+        expect(toolEvent?.connection).toMatch(/^p[0-9a-f]{6}-sess-/);
+        expect((callRequest?.headers as Nd)?.['mcp-session-id']).toBe(toolEvent?.connection);
+        expect(toolProps['[MCP] Session ID']).toBe(toolEvent?.connection);
       } else {
         expect(toolEvent?.requestAlias).toBe(callRequest?.requestAlias);
       }
-      const toolProps = (toolEvent?.event as Nd)?.event_properties as Nd;
       console.log(`[capture-test] ${mode} [MCP] Client Name = ${JSON.stringify(toolProps?.['[MCP] Client Name'])}`);
 
       // ingestion: same insert_id alias proves the event was delivered.

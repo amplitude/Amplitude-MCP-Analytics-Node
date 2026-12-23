@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { sessionIdDigest } from '../src/core/identity.js';
 import { AmplitudeMCPAnalytics } from '../src/client.js';
 import { MCPAnalyticsConfig } from '../src/config.js';
 import type { ClientInfoResolver } from '../src/context/types.js';
@@ -148,7 +149,7 @@ describe('handshake client info (real MCP SDK)', () => {
     expect(inits).toHaveLength(1);
     // The transport mints its session id before dispatching, so the anchor
     // resolves to it even though we now emit from the initialize request.
-    expect(inits[0]?.event_properties?.['[MCP] Session ID']).toBe('sess-1');
+    expect(inits[0]?.event_properties?.['[MCP] Session ID']).toBe(sessionIdDigest('sess-1'));
     expect(inits[0]?.event_properties?.['[MCP] Anchor Type']).toBe('session-id');
     expect(inits[0]?.event_properties?.['[MCP] Client Name']).toBe('cursor');
 
@@ -173,7 +174,7 @@ describe('handshake client info (real MCP SDK)', () => {
     const inits = only(events, '[MCP] Session Initialized');
     expect(inits).toHaveLength(1);
     // The anchor still reports the host's session id — that part is correct.
-    expect(inits[0]?.event_properties?.['[MCP] Session ID']).toBe('host-managed-sess-1');
+    expect(inits[0]?.event_properties?.['[MCP] Session ID']).toBe(sessionIdDigest('host-managed-sess-1'));
     expect(inits[0]?.event_properties?.['[MCP] Anchor Type']).toBe('session-id');
 
     await serverT.close();
@@ -261,7 +262,7 @@ describe('server-scope fallback does not go stale', () => {
     for (const event of ['[MCP] Session Initialized', '[MCP] Session Ended']) {
       expect(only(events, event).map(({ event_properties }) =>
         [event_properties?.['[MCP] Client Name'], event_properties?.['[MCP] Session ID']],
-      )).toEqual(names.map((name) => [name, name]));
+      )).toEqual(names.map((name) => [name, sessionIdDigest(name)]));
     }
   });
 

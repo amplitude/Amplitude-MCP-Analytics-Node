@@ -181,6 +181,9 @@ differently:
 Nothing is fabricated in either case. Every event also carries the shared
 context properties (identity, client/server, transport, trace correlation).
 
+A session ID is not an authentication credential. Hosts should authenticate
+each request and bind the session to the authenticated caller.
+
 ### Client-supplied episode correlation
 
 Clients can identify a conversation, run, and turn on each request through
