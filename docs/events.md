@@ -115,8 +115,9 @@ match wins):
 | 5 | Anonymous per-request floor | `anonymous` |
 
 - **`user_id`** — the resolved user id. At level 4 it is the synthetic key
-  `<anchor type>:<anchor value>` (e.g. `process:12345-1f0c…`,
-  `session-id:8f4c…`); at level 5 it is `anonymous:<device id>`.
+  `<anchor type>:<anchor value>` for process and trace anchors, or
+  `session-id:<SHA-256 digest>` for session anchors. At level 5 it is
+  `anonymous:<device id>`.
 - **`device_id`** — the resolved device id. When you supply a `userId` without
   a `deviceId`, the SDK derives a stable device id from the anchor (a UUIDv5 of
   the anchor key, under this SDK's private namespace) so calls in the same
@@ -154,7 +155,7 @@ identity floor:
 | Transport | Anchor (`[MCP] Anchor Type`) | Anchor value | `[MCP] Session ID` |
 | -- | -- | -- | -- |
 | stdio | `process` | Server process id | `no-session` |
-| Streamable HTTP, session id present (legacy) | `session-id` | The transport session id | The session id |
+| Streamable HTTP, session id present | `session-id` | The transport session id, or the host-supplied session id when the transport has none | SHA-256 of the UTF-8 session id, as 64 lowercase hex characters |
 | Streamable HTTP, stateless, W3C `traceparent` in `_meta` | `trace` | The 32-hex trace id | `no-session` |
 | Streamable HTTP, stateless, no trace context | `anonymous` | Random UUID per request | `no-session` |
 
@@ -286,7 +287,7 @@ Every event — the four default events *and* custom events emitted through
 
 | Property | Type | Present | Value |
 | -- | -- | -- | -- |
-| `[MCP] Session ID` | string | always | The protocol session id when the anchor is a session id; the literal `no-session` otherwise |
+| `[MCP] Session ID` | string | always | The lowercase hex SHA-256 digest of the UTF-8 session id when the anchor is a session id; the literal `no-session` otherwise |
 | `[MCP] Client Name` | string | always | MCP client name — see [Client identity](#client-identity) for the sources and their precedence; `unknown` when unavailable |
 | `[MCP] Client Version` | string | when known | MCP client version, same sources as the name |
 | `[MCP] Client Name Source` | string | always | Origin of the raw name: `host`, `oauth` (explicitly tagged), `request-metadata`, `handshake`, or `none` |
@@ -446,10 +447,10 @@ handler may enrich `ctx.tool.extra` mid-call and the values land on this event.
 {
   "event_type": "[MCP] Tool Call Response",
   "user_id": "user-123",
-  "device_id": "1c6afb4c-6ba7-5f5d-9c2e-6a1f8d1f2ab3",
+  "device_id": "18ac030b-d5ba-5b6a-a79f-ad6b992b1ef4",
   "groups": { "org id": "456" },
   "event_properties": {
-    "[MCP] Session ID": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "[MCP] Session ID": "c7aa09cd25da8b6ab686f96da282d29ce9a7a2a0d7c27e1e359eb2cac6fbfaaf",
     "[MCP] Client Name": "cursor",
     "[MCP] Client Name Source": "request-metadata",
     "[MCP] Client Family": "cursor",
@@ -722,12 +723,13 @@ the SDK does not invent one for those paths.
 
 `[MCP] Error Message Normalized` is a readable grouping value on tool responses,
 failed tool listings, and rejected tool calls. It is computed at emission time
-from the **sanitized and content-redacted** message using the same normalization as fingerprints:
+from the **sanitized, redacted, and capped** message using the same normalization as fingerprints:
 UUIDs become `<uuid>`, numbers become `<n>`, and quoted strings become
 `"<str>"` or `'<str>'`. For example, `Record 550e8400-e29b-41d4-a716-446655440000 retry 42`
 becomes `Record <uuid> retry <n>`. Empty or dropped messages omit this property.
 Built-in and custom content redaction run on the sanitized message before
-normalization, so context-dependent redaction rules see the original message structure.
+the 500-character cap and normalization, so context-dependent redaction rules
+see the original message structure.
 Normalization itself is not a privacy guarantee. The normalized message is not
 stored on `ctx.error`, so the original structured error and fingerprint remain
 unchanged. Because sanitization and content redaction happen before normalization, this text may
@@ -742,8 +744,10 @@ SDK's message. Tool responses and tool listings also keep their own error
 messages. These original messages can contain end-user data — for example,
 `No subscriber found for "jane@example.com"`.
 
-`[MCP] Error Message Normalized` is derived from that text after sanitization and content redaction.
 `sanitizeErrorMessage` rewrites or drops the message before either property is emitted.
+On every event that carries `[MCP] Error Message`, the SDK caps it at 500 characters
+after sanitization and built-in PII redaction. `[MCP] Error Message Normalized`
+is derived from the capped message.
 Return a replacement string, or `null` to omit it entirely:
 
 ```ts
@@ -866,7 +870,7 @@ events.
 | `[MCP] Error Fingerprint` | string | `Tools Listed`, `Tool Call Response`, thrown `Tool Call Rejected` — when a non-empty structured error fingerprint is available |
 | `[MCP] Error HTTP Status` | number | `Tool Call Response` (when the failure carried an HTTP status — the tool's, not the transport's) |
 | `[MCP] Error Message` | string | `Tools Listed`, `Tool Call Response` (failures), `Tool Call Rejected` |
-| `[MCP] Error Message Normalized` | string | Same error events, when the sanitized and content-redacted message is non-empty; normalization of the redacted message |
+| `[MCP] Error Message Normalized` | string | Same error events, when the capped message is non-empty; normalization of the capped message |
 | `[MCP] Error Type` | string | `Tools Listed`, `Tool Call Response` (failures), `Tool Call Rejected` |
 | `[MCP] Episode Anchor Confidence` | string | Tool-scope |
 | `[MCP] Episode Anchor Type` | string | Tool-scope |

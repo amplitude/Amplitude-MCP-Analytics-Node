@@ -42,8 +42,7 @@ const MIN_ID_LENGTH = 5;
  * Changing it re-derives every anchor-derived `device_id`, so a server's
  * existing devices all become new ones and continuity with everything already
  * reported breaks. That cost was worth paying once, to get off a public
- * constant; it is not worth paying again. (`user_id` is the raw anchor key, so
- * only `device_id` is derived through here.)
+ * constant; it is not worth paying again. Only `device_id` uses this namespace.
  *
  * The Python `amplitude-mcp-analytics` SDK uses the same namespace and the same
  * derivation, and the two must change together. That parity is not about one
@@ -84,6 +83,11 @@ export function uuidv5(name: string, namespace: string): string {
   hash[8] = (b8 & 0x3f) | 0x80;
   const hex = hash.subarray(0, 16).toString('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** @internal */
+export function sessionIdDigest(sessionId: string): string {
+  return createHash('sha256').update(sessionId, 'utf8').digest('hex');
 }
 
 /** Static identity passed to `instrumentServer()` — server identity of the chain. */
@@ -159,7 +163,9 @@ export function resolveIdentityFromChain(input: ResolveIdentityInput): ResolvedI
     return {
       identity: {
         resolvedFrom: 'anchor',
-        userId: anchorKey,
+        userId: input.anchor.type === 'session-id'
+          ? `session-id:${sessionIdDigest(input.anchor.value)}`
+          : anchorKey,
         deviceId: uuidv5(anchorKey, AMP_MCP_NAMESPACE),
       },
       tenant,
