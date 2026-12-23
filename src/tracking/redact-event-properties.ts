@@ -1,17 +1,17 @@
 /**
  * Apply a {@link PrivacyConfig} to a merged event-property bag.
  *
- * Dimension keys (everything in {@link EVENT_PROPERTY_KEYS} except rationale
- * and error messages) pass through unchanged so attribution stays intact.
+ * Dimension keys (everything in {@link EVENT_PROPERTY_KEYS} except rationale,
+ * error messages, and feedback comments) pass through unchanged so attribution stays intact.
  * Every other value — `extra`, caller properties, `[MCP] Rationale`,
- * `[MCP] Error Message` and `[MCP] Param:` derived strings — is redacted.
+ * `[MCP] Error Message`, `[MCP] Feedback Comment` and `[MCP] Param:` derived strings — is redacted.
  * `[MCP] Error Message Normalized` is derived only from the redacted, capped message.
  *
  * @internal
  */
 import { PrivacyConfig } from '../core/privacy.js';
 import { normalizeMessage } from '../errors.js';
-import { ERROR_MESSAGE_MAX, EVENT_PROPERTY_KEYS } from './constants.js';
+import { ERROR_MESSAGE_MAX, EVENT_PROPERTY_KEYS, FEEDBACK_COMMENT_MAX } from './constants.js';
 import type { TrackEventOptions } from './types.js';
 
 /** Built-in PII patterns, used when a caller does not pass a policy. */
@@ -44,6 +44,7 @@ const FREE_TEXT_RESERVED = new Set<string>([
   EVENT_PROPERTY_KEYS.rationale,
   EVENT_PROPERTY_KEYS.errorMessage,
   EVENT_PROPERTY_KEYS.errorMessageNormalized,
+  EVENT_PROPERTY_KEYS.feedbackComment,
 ]);
 
 const DIMENSION_KEYS = new Set<string>(
@@ -58,13 +59,16 @@ export function redactFreeformProperties(
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(properties)) {
     if (key === EVENT_PROPERTY_KEYS.errorMessageNormalized) continue;
-    const cleaned = DIMENSION_KEYS.has(key) ? value : privacy.redactValue(value);
-    out[key] =
-      key === EVENT_PROPERTY_KEYS.errorMessage &&
-      typeof cleaned === 'string' &&
-      cleaned.length > ERROR_MESSAGE_MAX
-        ? cleaned.slice(0, ERROR_MESSAGE_MAX)
-        : cleaned;
+    const redacted = DIMENSION_KEYS.has(key) ? value : privacy.redactValue(value);
+    if (key === EVENT_PROPERTY_KEYS.feedbackComment && typeof redacted === 'string') {
+      const comment = redacted.slice(0, FEEDBACK_COMMENT_MAX);
+      if (comment.trim().length === 0) continue;
+      out[key] = comment;
+    } else if (key === EVENT_PROPERTY_KEYS.errorMessage && typeof redacted === 'string') {
+      out[key] = redacted.slice(0, ERROR_MESSAGE_MAX);
+    } else {
+      out[key] = redacted;
+    }
   }
   const message = out[EVENT_PROPERTY_KEYS.errorMessage];
   if (typeof message === 'string' && message) {

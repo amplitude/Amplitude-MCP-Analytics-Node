@@ -378,12 +378,16 @@ or `other`. An optional `tools` list is kept only for names registered on that
 server. `solicited` records whether the agent asked or the user volunteered.
 
 Free-text `comment` is off by default, and the field is then absent from the
-schema. Opt in to emit `[MCP] Feedback Comment`, capped at 500 characters and
-passed through `sanitizeErrorMessage`:
+schema. Opt in to emit `[MCP] Feedback Comment`:
 
 ```ts
 analytics.registerFeedbackTool(server, { captureComment: true });
 ```
+
+The comment is capped at 500 characters and passed through `sanitizeErrorMessage`.
+Both the comment and `extra` values on `[MCP] Feedback Submitted` then run through
+the client's [redaction configuration](#privacy-and-redaction). The comment is
+capped again at 500 characters after redaction.
 
 A name that is already registered is left alone. Pass `name` to register
 alongside an existing tool of the same name. On a low-level `Server` (no

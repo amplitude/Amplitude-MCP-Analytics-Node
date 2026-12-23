@@ -19,6 +19,7 @@ import {
   type McpExtra,
   type McpServerLike,
 } from './mcp.js';
+import type { PrivacyConfig } from './privacy.js';
 import { tryRequire } from '../utils/resolve-module.js';
 import { markToolCallDispatched } from './tool-call-hook.js';
 import type { AmplitudeClientLike } from '../types.js';
@@ -136,6 +137,7 @@ export interface FeedbackToolDependencies {
   getServerIdentity: () => ServerIdentity | undefined;
   getClientInfoResolver: () => ClientInfoResolver | undefined;
   sanitizeErrorMessage?: ErrorMessageSanitizer;
+  privacy?: PrivacyConfig;
   logger?: Logger;
 }
 
@@ -389,14 +391,19 @@ export function createFeedbackHandler(
       const comment = readComment(input.comment, tool.captureComment, deps.sanitizeErrorMessage);
 
       runWithContext(ctx, () => {
-        emitFeedbackSubmitted(deps.amplitude, ctx, {
-          helpful: input.helpful as boolean,
-          reason: readReason(input.reason),
-          solicited: typeof input.solicited === 'boolean' ? input.solicited : undefined,
-          toolNames: filterToolNames(input.tools, registeredToolNames(options?.server)),
-          hasComment: comment.hasComment,
-          comment: comment.comment,
-        });
+        emitFeedbackSubmitted(
+          deps.amplitude,
+          ctx,
+          {
+            helpful: input.helpful as boolean,
+            reason: readReason(input.reason),
+            solicited: typeof input.solicited === 'boolean' ? input.solicited : undefined,
+            toolNames: filterToolNames(input.tools, registeredToolNames(options?.server)),
+            hasComment: comment.hasComment,
+            comment: comment.comment,
+          },
+          { privacy: deps.privacy },
+        );
       });
     } catch (err) {
       logger.warn(
