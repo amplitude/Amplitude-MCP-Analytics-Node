@@ -2,6 +2,29 @@
 
 Entries through 0.5.2 were backfilled from the GitHub releases. Later entries are generated from Conventional Commits.
 
+## [0.11.0](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/compare/v0.10.0...v0.11.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* emit SHA-256 digest of session-id anchor in [MCP] Session ID and fallback user_id ([#90](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/issues/90))
+* The apiKey form no longer initializes the module-level @amplitude/analytics-node API. Hosts relying on that side effect must call init themselves or pass their client via amplitude.
+
+### Features
+
+* **playground:** add sanitized capture harness for client attribution ([#70](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/issues/70)) ([b85dc24](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/commit/b85dc247ac7ce43ef7b5dc3018fdfca6908cac9d))
+
+
+### Bug Fixes
+
+* apply privacy redaction and post-redaction cap to feedback comment ([#88](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/issues/88)) ([72ad850](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/commit/72ad85061ea42673cd6cc308271d65a565b84fac))
+* cap [MCP] Error Message at 500 characters after sanitization and redaction ([#86](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/issues/86)) ([e724681](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/commit/e724681476e103af6f872886cdd4bd3b009004c5))
+* emit a fixed error message for schema_validation and unrecognized tool-call rejections ([#85](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/issues/85)) ([8426929](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/commit/84269293a2f0fb9476db5e03467a584a922e03c0))
+* emit SHA-256 digest of session-id anchor in [MCP] Session ID and fallback user_id ([#90](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/issues/90)) ([0e065a8](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/commit/0e065a83437338cd6b0574d92fd740143424535b))
+* redact 13–19 digit Luhn-valid credit card numbers ([#89](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/issues/89)) ([2a3076e](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/commit/2a3076eb85db41d5d13d2d3dffbd2d52f1da5870))
+* redact emails immediately followed by digits or underscores ([#87](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/issues/87)) ([0d5b0a1](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/commit/0d5b0a1e8aeea87a41166752cf5f0b8a8371d310))
+* use a private @amplitude/analytics-node instance for the apiKey option ([#84](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/issues/84)) ([f9a0ed8](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/commit/f9a0ed8aad62cad9e9513e38d80c170aa681c6b5))
+
 ## [0.10.0](https://github.com/amplitude/Amplitude-MCP-Analytics-Node/compare/v0.9.0...v0.10.0) (2026-11-24)
 
 
