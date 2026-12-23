@@ -298,9 +298,10 @@ describe.each(['[MCP] Tool Call Response', '[MCP] Tools Listed', '[MCP] Tool Cal
       } else {
         const { analytics, tracked } = makeAnalytics(config);
         const error = new Error(message);
-        const server = fakeServer(
-          eventType === '[MCP] Tools Listed' ? { toolsListThrows: error } : { toolCallThrows: error },
-        );
+        const server =
+          eventType === '[MCP] Tools Listed'
+            ? fakeServer({ toolsListThrows: error })
+            : { ...fakeServer({ toolCallThrows: error }), _registeredTools: {} };
         analytics.instrumentServer(server as unknown as McpServer, { userId: 'user-1' });
         await server.connect(stdioTransport);
 
@@ -308,6 +309,9 @@ describe.each(['[MCP] Tool Call Response', '[MCP] Tools Listed', '[MCP] Tool Cal
           eventType === '[MCP] Tools Listed' ? server.listTools() : server.callTool(),
         ).toThrow(message);
         event = tracked.find((e) => e.event_type === eventType);
+        if (eventType === '[MCP] Tool Call Rejected') {
+          expect(event?.event_properties?.['[MCP] Rejection Reason']).toBe('unknown_tool');
+        }
       }
 
       expect(event?.event_properties).toMatchObject({
