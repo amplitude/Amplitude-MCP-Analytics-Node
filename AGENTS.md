@@ -120,7 +120,8 @@ on. See `VENDORED.md` for the full policy and inventory. Rules:
   `handleRequest`. A request that carries HTTP context is reported as
   `streamable-http`. It is not attributed to a process user.
 - **No sticky routing / session store** — any request may hit any instance;
-  correlation comes from `traceparent` in `_meta`, not server-held state.
+  correlation comes from the HTTP `traceparent` header or, as a fallback,
+  `_meta.traceparent`, not server-held state.
 - **No `session ended`** — flush on shutdown (stdio) and a best-effort timer (HTTP).
 - **Product consequence** — stateless per-user/session analysis needs a
   customer-supplied `userId` or propagated trace context; absent both, metrics

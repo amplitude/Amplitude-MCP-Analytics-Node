@@ -5,6 +5,9 @@ import type { McpServerContext, McpTransport } from '../src/context/types.js';
 import { buildToolContext, resolveTransport } from '../src/core/build-context.js';
 import type { McpExtra } from '../src/core/mcp.js';
 
+const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
+const TRACEPARENT = `00-${TRACE_ID}-00f067aa0ba902b7-01`;
+
 /** Build a full MCP `extra` from the few fields a test cares about. */
 function mkExtra(partial: Record<string, unknown> = {}): McpExtra {
   return {
@@ -74,6 +77,43 @@ describe('buildToolContext — anchor', () => {
     expect(first.type).toBe('anonymous');
     expect(first.value.length).toBeGreaterThanOrEqual(5); // valid synthetic id
     expect(first.value).not.toBe(second.value); // fresh per request, no stitching
+  });
+
+  it('prefers the HTTP traceparent header over _meta and normalizes the trace id', () => {
+    const headerTraceId = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    const ctx = toolCtx(
+      'streamable-http',
+      mkExtra({
+        requestInfo: { headers: { Traceparent: `00-${headerTraceId}-00F067AA0BA902B7-01` } },
+        _meta: { traceparent: TRACEPARENT },
+      }),
+    );
+    expect(ctx.anchor).toEqual({ type: 'trace', value: headerTraceId.toLowerCase() });
+    expect(ctx.correlation?.traceId).toBe(headerTraceId.toLowerCase());
+  });
+
+  it('falls back to _meta.traceparent when the HTTP traceparent header is malformed', () => {
+    const ctx = toolCtx(
+      'streamable-http',
+      mkExtra({
+        requestInfo: { headers: { traceparent: `${TRACEPARENT}-extra` } },
+        _meta: { traceparent: TRACEPARENT },
+      }),
+    );
+    expect(ctx.anchor).toEqual({ type: 'trace', value: TRACE_ID });
+    expect(ctx.correlation?.traceId).toBe(TRACE_ID);
+  });
+
+  it.each([
+    `ff-${TRACE_ID}-00f067aa0ba902b7-01`,
+    `0-${TRACE_ID}-00f067aa0ba902b7-01`,
+    `00-${TRACE_ID}-0000000000000000-01`,
+    `00-${TRACE_ID}-00f067aa0ba902b7-gg`,
+    `${TRACEPARENT}-extra`,
+  ])('rejects invalid traceparent %s', (traceparent) => {
+    const ctx = toolCtx('streamable-http', mkExtra({ _meta: { traceparent } }));
+    expect(ctx.anchor.type).toBe('anonymous');
+    expect(ctx.correlation?.traceId).toBeUndefined();
   });
 
   it('ignores an empty session id and falls through to the stateless branch', () => {
@@ -308,6 +348,7 @@ describe('buildToolContext — client correlation', () => {
     const inferred = toolCtx('streamable-http', mkExtra());
 
     expect(traced.correlation).toEqual({
+      traceId: TRACE_ID,
       episodeAnchorType: 'trace',
       episodeAnchorConfidence: 'medium',
     });

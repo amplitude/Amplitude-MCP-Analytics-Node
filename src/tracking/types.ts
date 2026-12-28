@@ -51,6 +51,7 @@ export interface DefaultToolFields extends DefaultServerFields {
   turnId?: string;
   /** Host subject id, such as ChatGPT `openai/subject`. Not an Amplitude `user_id`. */
   subjectId?: string;
+  traceId?: string;
   episodeAnchorType?: McpEpisodeAnchorType;
   episodeAnchorConfidence?: McpEpisodeAnchorConfidence;
 }

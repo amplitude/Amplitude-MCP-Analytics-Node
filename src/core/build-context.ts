@@ -179,7 +179,11 @@ function readCodexTurnId(meta: Record<string, unknown> | undefined): string | un
  * Resolve client-supplied episode identifiers without changing the transport
  * anchor used for legacy session semantics and identity fallback.
  */
-function resolveCorrelation(request: NormalizedRequest, anchor: McpAnchor): McpCorrelation {
+function resolveCorrelation(
+  request: NormalizedRequest,
+  anchor: McpAnchor,
+  traceId: string | undefined,
+): McpCorrelation {
   const meta = request.meta;
   const conversationId =
     readMetaIdentifier(meta, META_CONVERSATION_IDS) ??
@@ -187,11 +191,12 @@ function resolveCorrelation(request: NormalizedRequest, anchor: McpAnchor): McpC
   const runId = readMetaIdentifier(meta, META_RUN_IDS);
   const turnId = readMetaIdentifier(meta, META_TURN_IDS) ?? readCodexTurnId(meta);
   const subjectId = readMetaIdentifier(meta, META_HOST_SUBJECT_IDS);
-  const ids: Pick<McpCorrelation, 'conversationId' | 'runId' | 'turnId' | 'subjectId'> = {
+  const ids: Pick<McpCorrelation, 'conversationId' | 'runId' | 'turnId' | 'subjectId' | 'traceId'> = {
     ...(conversationId != null ? { conversationId } : {}),
     ...(runId != null ? { runId } : {}),
     ...(turnId != null ? { turnId } : {}),
     ...(subjectId != null ? { subjectId } : {}),
+    ...(traceId != null ? { traceId } : {}),
   };
 
   if (conversationId != null) {
@@ -230,18 +235,23 @@ function resolveCorrelation(request: NormalizedRequest, anchor: McpAnchor): McpC
 }
 
 /**
- * Parse the trace-id (2nd field, 32 hex chars) from the W3C `traceparent` in
- * `_meta`: `version-traceid-parentid-flags`. Undefined if absent, malformed, or
- * all-zero. @internal
+ * Parse the trace id from a valid four-field W3C `traceparent`. @internal
  */
-function parseTraceId(traceparent: string | undefined): string | undefined {
-  if (traceparent == null) return undefined;
-  const parts = traceparent.trim().split('-');
-  if (parts.length < 4) return undefined;
-  const traceId = parts[1];
-  if (traceId == null || !/^[0-9a-f]{32}$/i.test(traceId)) return undefined;
-  if (/^0{32}$/.test(traceId)) return undefined;
-  return traceId.toLowerCase();
+function parseTraceId(traceparent: unknown): string | undefined {
+  if (typeof traceparent !== 'string') return undefined;
+  const fields = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/
+    .exec(traceparent.trim().toLowerCase());
+  if (fields == null) return undefined;
+  const [, version, traceId, parentId] = fields;
+  if (version === 'ff' || traceId === '0'.repeat(32) || parentId === '0'.repeat(16)) {
+    return undefined;
+  }
+  return traceId;
+}
+
+function resolveTraceId(request: NormalizedRequest): string | undefined {
+  return parseTraceId(request.header('traceparent')) ??
+    parseTraceId(request.meta?.traceparent ?? request.envelope?.traceparent);
 }
 
 /**
@@ -282,7 +292,8 @@ function processAnchorValue(): string {
 
 function resolveAnchor(
   transport: McpTransport,
-  request: NormalizedRequest,
+  sessionId: string | undefined,
+  traceId: string | undefined,
   boundAnchor?: McpAnchor,
 ): McpAnchor {
   if (transport === 'stdio') {
@@ -290,7 +301,6 @@ function resolveAnchor(
   }
 
   // Streamable HTTP — legacy if a session id was minted, else stateless.
-  const sessionId = request.sessionId;
   if (sessionId != null) {
     return { type: 'session-id', value: sessionId };
   }
@@ -302,8 +312,6 @@ function resolveAnchor(
   }
 
   // Stateless: prefer propagated trace context, else an anonymous floor.
-  const tp = request.meta?.traceparent ?? request.envelope?.traceparent;
-  const traceId = parseTraceId(typeof tp === 'string' ? tp : undefined);
   if (traceId != null) {
     return { type: 'trace', value: traceId };
   }
@@ -340,7 +348,8 @@ export function buildServerContext(
   // transport is that shape, and classifying it as stdio would mint a process
   // user. The connect-time classification is unchanged for everything else.
   const transport: McpTransport = request.isHttp ? 'streamable-http' : serverCtx.transport;
-  const resolvedAnchor = resolveAnchor(transport, request, serverCtx.anchor);
+  const traceId = resolveTraceId(request);
+  const resolvedAnchor = resolveAnchor(transport, request.sessionId, traceId, serverCtx.anchor);
 
   const resolved = resolveIdentityFromChain({
     resolveIdentity: opts?.resolveIdentity,
@@ -355,7 +364,7 @@ export function buildServerContext(
     transport,
     anchor: resolvedAnchor,
     protocolVersion: resolveProtocolVersion(request) ?? clientString(serverCtx.protocolVersion),
-    correlation: resolveCorrelation(request, resolvedAnchor),
+    correlation: resolveCorrelation(request, resolvedAnchor, traceId),
     identity: resolved.identity,
     tenant: resolved.tenant ?? serverCtx.tenant,
     client: resolveRequestClientInfo(

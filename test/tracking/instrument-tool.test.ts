@@ -244,6 +244,7 @@ describe('instrumentTool', () => {
     expect(events).toHaveLength(1);
     expect(events[0]?.event_properties?.['[MCP] Session ID']).toBe('no-session');
     expect(events[0]?.event_properties?.['[MCP] Is Error']).toBe(false);
+    expect(events[0]?.event_properties).not.toHaveProperty('[MCP] Trace ID');
   });
 
   it('anchors on the W3C trace id from _meta.traceparent when there is no session id', async () => {
@@ -274,6 +275,38 @@ describe('instrumentTool', () => {
       '[MCP] Anchor Type': 'trace',
       '[MCP] Session ID': 'no-session',
       '[MCP] Is Error': false,
+      '[MCP] Trace ID': traceId,
+    });
+  });
+
+  it('emits the HTTP trace id on authenticated stateless tool calls without replacing user_id', async () => {
+    const { client, tracked } = makeAmplitude();
+    const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+    const wrapped = instrumentTool(
+      {
+        ...mkDeps(client, () => boundCtx({ tenant: undefined })),
+        resolveIdentity: (authInfo) => authInfo?.clientId === 'oauth-client'
+          ? { userId: 'authenticated-user' }
+          : {},
+      },
+      async (_extra: McpExtra) => ok(),
+      { name: 'search_docs' },
+    );
+
+    await wrapped(mkExtra({
+      authInfo: { clientId: 'oauth-client', token: 't', scopes: [] },
+      requestInfo: { headers: { traceparent: `00-${traceId}-00f067aa0ba902b7-01` } },
+    }));
+
+    const events = tracked.filter((e) => e.event_type === '[MCP] Tool Call Response');
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      user_id: 'authenticated-user',
+      event_properties: {
+        '[MCP] Anchor Type': 'trace',
+        '[MCP] Session ID': 'no-session',
+        '[MCP] Trace ID': traceId,
+      },
     });
   });
 

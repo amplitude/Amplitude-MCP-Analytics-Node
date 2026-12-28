@@ -156,11 +156,17 @@ identity floor:
 | -- | -- | -- | -- |
 | stdio | `process` | Server process id | `no-session` |
 | Streamable HTTP, session id present | `session-id` | The transport session id, or the host-supplied session id when the transport has none | SHA-256 of the UTF-8 session id, as 64 lowercase hex characters |
-| Streamable HTTP, stateless, W3C `traceparent` in `_meta` | `trace` | The 32-hex trace id | `no-session` |
+| Streamable HTTP, stateless, valid W3C `traceparent` | `trace` | The 32-hex trace id | `no-session` |
 | Streamable HTTP, stateless, no trace context | `anonymous` | Random UUID per request | `no-session` |
 
 A session id is never assumed or fabricated — its absence is what selects the
 stateless branch.
+
+The SDK reads the HTTP `traceparent` header first. If it is missing or invalid,
+the SDK falls back to `_meta.traceparent` (or the request envelope if the
+metadata value is absent). Tool-scope events carry the resulting lowercase
+trace id as `[MCP] Trace ID`, even with an explicitly supplied `user_id` or
+when a stronger episode anchor is available.
 
 ### Client-supplied episode correlation
 
@@ -420,6 +426,7 @@ The default tool-execution event — one per call of a handler wrapped with
 | `[MCP] Run ID` | string | when supplied in request `_meta` | Agent run or batch job identifier |
 | `[MCP] Turn ID` | string | when supplied in request `_meta` | Turn identifier or normalized turn number |
 | `[MCP] Subject ID` | string | when ChatGPT sends `openai/subject` | Anonymized ChatGPT user id. Not `user_id`, and not an episode boundary |
+| `[MCP] Trace ID` | string | when valid W3C trace context is propagated | The 32-character lowercase hexadecimal trace id |
 | `[MCP] Episode Anchor Type` | string | always | `conversation-id`, `run-id`, `transport-session`, `trace`, or `inferred` |
 | `[MCP] Episode Anchor Confidence` | string | always | `high`, `medium`, or `low` |
 | `[MCP] Is Error` | boolean | always | `true` on a thrown exception or an in-band `isError` result |
@@ -904,6 +911,7 @@ events.
 | `[MCP] Session Duration` | number | `Session Ended` |
 | `[MCP] Session ID` | string | All |
 | `[MCP] Subject ID` | string | Tool-scope (when ChatGPT sends `openai/subject`) |
+| `[MCP] Trace ID` | string | Tool-scope (when valid W3C trace context is propagated) |
 | `[MCP] Tool Category` | string | Tool-scope (when set) |
 | `[MCP] Tool Count` | number | `Tools Listed` |
 | `[MCP] Tool Name` | string | Tool-scope |
