@@ -246,6 +246,12 @@ describe('PrivacyConfig', () => {
     expect(privacy.redactValue('123456789012')).toBe('123456789012');
   });
 
+  it('does not split an emoji at the UTF-16 cutoff', () => {
+    const privacy = new PrivacyConfig();
+    expect(privacy.redactValue('abc😀def', { maxStringLength: 5 })).toBe('abc…');
+    expect(privacy.redactValue('abc😀def', { maxStringLength: 6 })).toBe('abc😀…');
+  });
+
   it('detects base64 before custom rules alter it and again after custom redaction', () => {
     const privacy = new PrivacyConfig({
       customRedactionPatterns: ['AAA'],

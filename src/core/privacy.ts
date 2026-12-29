@@ -390,7 +390,13 @@ export class PrivacyConfig {
         ? REDACTED_IMAGE_PLACEHOLDER
         : redacted;
       const max = options?.maxStringLength;
-      return max != null && text.length > max ? `${text.slice(0, max - 1)}…` : text;
+      if (max == null || text.length <= max) return text;
+      let end = max - 1;
+      if (end > 0) {
+        const lastUnit = text.charCodeAt(end - 1);
+        if (lastUnit >= 0xd800 && lastUnit <= 0xdbff) end--;
+      }
+      return `${text.slice(0, end)}…`;
     }
     // A Date has no enumerable properties, so the object walk below would
     // replace the timestamp with {}.
