@@ -111,6 +111,8 @@ export interface MCPAnalyticsConfigOptions {
    * @default false
    */
   emitAnonymousEvent?: boolean;
+  /** Advertise an optional `llm_model` argument on instrumented tools. @default true */
+  captureModel?: boolean;
   /**
    * Rewrite or drop `[MCP] Error Message` before it is emitted. Left undefined,
    * the message is sent as-is (the v0 default).
@@ -207,6 +209,7 @@ export class MCPAnalyticsConfig {
   readonly autocapture: Required<AutocaptureConfig>;
   /** Emit events for the fully anonymous, tenant-less floor. @see MCPAnalyticsConfigOptions.emitAnonymousEvent */
   readonly emitAnonymousEvent: boolean;
+  readonly captureModel: boolean;
   /** Rewrites/drops `[MCP] Error Message`, when supplied. @see ErrorMessageSanitizer */
   readonly sanitizeErrorMessage?: ErrorMessageSanitizer;
   /** Built-in PII patterns on free-form event content. @default true */
@@ -228,6 +231,7 @@ export class MCPAnalyticsConfig {
     this.dryRun = options.dryRun ?? false;
     this.autocapture = resolveAutocapture(options.autocapture);
     this.emitAnonymousEvent = options.emitAnonymousEvent ?? false;
+    this.captureModel = options.captureModel ?? true;
     if (typeof options.sanitizeErrorMessage === 'function') {
       this.sanitizeErrorMessage = options.sanitizeErrorMessage;
     }

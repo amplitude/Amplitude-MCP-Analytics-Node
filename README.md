@@ -270,6 +270,32 @@ analytics.instrumentServer(server, {
 See [`docs/events.md`](./docs/events.md#client-identity) for the full
 precedence order.
 
+### Model attribution and OAuth telemetry
+
+For each tool call, the SDK looks for a model in the MCP
+`io.modelcontextprotocol/aiInvocation` envelope, then in the same key in
+`_meta`, then in `_meta['x-codex-turn-metadata']`. It reports a model found in
+any of those as `[MCP] Model Name` with `[MCP] Model Source` set to
+`client-metadata`.
+
+By default, instrumented tools also advertise the optional `llm_model`
+argument. If metadata doesn't supply a model, a non-blank value other than
+`unknown` is reported as `self-reported`. Self-reported model IDs are
+unverified. The SDK removes the analytics argument before tool validation,
+handler invocation, parameter capture, and request-size calculation.
+
+**Submitting to the ChatGPT or Claude app directory?** Disable the extra
+tool argument before submitting by passing
+`config: new MCPAnalyticsConfig({ captureModel: false })` to
+`AmplitudeMCPAnalytics`. This leaves passive model metadata enabled.
+
+On authenticated requests, `[MCP] OAuth Client ID`, `[MCP] OAuth Scopes`, and
+`[MCP] OAuth Resource` report available request metadata, not credentials.
+Scopes are deduplicated and sorted; resource URLs omit credentials, query
+strings, and fragments. `[MCP] Auth Type` is inferred per request as
+`oauth`, `bearer`, `basic`, or `api-key` unless explicitly set through
+`instrumentServer`. None of the request metadata is inherited from the connection.
+
 ## Identity
 
 `user_id` must match whatever you already send to Amplitude for the same user.

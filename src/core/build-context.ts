@@ -29,6 +29,7 @@ import type { Logger } from '../utils/logger.js';
  * standardized. @internal
  */
 const META_CLIENT_INFO = 'io.modelcontextprotocol/clientInfo';
+const META_AI_INVOCATION = 'io.modelcontextprotocol/aiInvocation';
 const META_PROTOCOL_VERSION = 'io.modelcontextprotocol/protocolVersion';
 const META_CONVERSATION_IDS = [
   'conversation_id',
@@ -342,7 +343,49 @@ export function buildServerContext(
   extra: unknown,
   opts?: BuildContextOpts,
 ): McpServerContext {
-  const request = readRequest(extra);
+  return buildServerContextFromRequest(serverCtx, readRequest(extra), opts);
+}
+
+function resolveOAuthScopes(value: unknown): string[] | undefined {
+  let raw: unknown[] = [];
+  if (typeof value === 'string') raw = value.split(/\s+/);
+  else if (Array.isArray(value)) raw = value;
+  const scopes = [...new Set(raw.flatMap((item) => {
+    const scope = clientString(item)?.trim();
+    return scope == null ? [] : [scope];
+  }))].sort();
+  return scopes.length > 0 ? scopes : undefined;
+}
+
+function resolveOAuthResource(value: unknown): string | undefined {
+  const resource = value instanceof URL ? value.href : clientString(value)?.trim();
+  if (resource == null) return undefined;
+  try {
+    const url = new URL(resource);
+    url.username = '';
+    url.password = '';
+    return url.href.split(/[?#]/, 1)[0];
+  } catch {
+    return resource;
+  }
+}
+
+function resolveAuthType(request: NormalizedRequest): string | undefined {
+  const auth = request.authInfo;
+  if (auth != null) {
+    return auth.clientId != null || auth.scopes != null || auth.resource != null ? 'oauth' : 'bearer';
+  }
+  const scheme = request.authorizationScheme();
+  if (scheme != null) return scheme;
+  if (request.hasHeader('x-api-key')) return 'api-key';
+  return undefined;
+}
+
+function buildServerContextFromRequest(
+  serverCtx: McpServerContext,
+  request: NormalizedRequest,
+  opts?: BuildContextOpts,
+): McpServerContext {
   // A request that carries HTTP evidence is streamable HTTP even when the
   // object passed to connect() had no `handleRequest` — v2's per-request
   // transport is that shape, and classifying it as stdio would mint a process
@@ -361,6 +404,9 @@ export function buildServerContext(
 
   return createServerContext({
     ...serverCtx,
+    authType: serverCtx.authType ?? resolveAuthType(request),
+    oauthScopes: resolveOAuthScopes(request.authInfo?.scopes),
+    oauthResource: resolveOAuthResource(request.authInfo?.resource),
     transport,
     anchor: resolvedAnchor,
     protocolVersion: resolveProtocolVersion(request) ?? clientString(serverCtx.protocolVersion),
@@ -387,10 +433,33 @@ export function buildToolContext(
   meta: McpToolMeta,
   extra: unknown,
   opts?: BuildContextOpts,
+  selfReportedModel?: unknown,
 ): McpToolContext {
-  return createToolContext(
-    buildServerContext(serverCtx, extra, opts),
+  const request = readRequest(extra);
+  const ctx = createToolContext(
+    buildServerContextFromRequest(serverCtx, request, opts),
     meta,
     { request: { method: 'tools/call' } },
   );
+  const passive = readModel(request.envelope?.[META_AI_INVOCATION])
+    ?? readModel(request.meta?.[META_AI_INVOCATION])
+    ?? readModel(request.meta?.[META_CODEX_TURN_METADATA]);
+  if (passive != null) {
+    ctx.modelName = passive;
+    ctx.modelSource = 'client-metadata';
+  } else {
+    const name = clientString(selfReportedModel)?.trim();
+    if (name != null && name.toLowerCase() !== 'unknown') {
+      ctx.modelName = name;
+      ctx.modelSource = 'self-reported';
+    }
+  }
+  return ctx;
+}
+
+function readModel(value: unknown): string | undefined {
+  if (value != null && typeof value === 'object' && 'model' in value) {
+    return clientString(value.model)?.trim();
+  }
+  return undefined;
 }

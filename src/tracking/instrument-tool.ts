@@ -32,6 +32,7 @@ import { buildToolContext } from '../core/build-context.js';
 import type { ServerIdentity } from '../core/identity.js';
 import { byteSize } from '../core/serialize.js';
 import type { ToolHandler, ToolResult } from '../core/mcp.js';
+import { enableModelParam, readReportedModel } from '../core/model-tool-param.js';
 import { markToolCallDispatched } from '../core/tool-call-hook.js';
 import { buildToolError, classifyError, errorMessageFromResult, isErrorResult } from '../errors.js';
 import type { AmplitudeClientLike } from '../types.js';
@@ -79,6 +80,7 @@ export interface InstrumentToolDependencies {
    * @default true
    */
   trackToolCalls: boolean;
+  captureModel?: boolean;
   /** Rewrites/drops `[MCP] Error Message`, from `config.sanitizeErrorMessage`. */
   sanitizeErrorMessage?: ErrorMessageSanitizer;
   /** Redaction policy applied to free-form event content at emit time. */
@@ -124,7 +126,7 @@ export function instrumentTool<Args extends unknown[], R extends ToolResult>(
     );
   }
 
-  return (...callArgs: Args): R => {
+  const wrapped = (...callArgs: Args): R => {
     const extra = callArgs[callArgs.length - 1] ?? {};
     // This request reached a tool callback, so the `tools/call` rejection hook
     // must never emit for it — `[MCP] Tool Call Response` (below) owns
@@ -152,7 +154,7 @@ export function instrumentTool<Args extends unknown[], R extends ToolResult>(
       resolveClientInfo: deps.getClientInfoResolver?.(),
       serverIdentity: deps.getServerIdentity?.(),
       logger: deps.logger,
-    });
+    }, deps.captureModel ? readReportedModel(extra, wrapped) : undefined);
 
     let result: R;
     try {
@@ -239,6 +241,8 @@ export function instrumentTool<Args extends unknown[], R extends ToolResult>(
     });
     return result;
   };
+  if (deps.captureModel) enableModelParam(wrapped);
+  return wrapped;
 }
 
 /**

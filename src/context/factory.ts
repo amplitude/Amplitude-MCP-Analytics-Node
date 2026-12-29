@@ -34,6 +34,8 @@ export function createServerContext(input: CreateServerContextInput): McpServerC
     client: input.client,
     server: input.server,
     authType: input.authType,
+    oauthScopes: input.oauthScopes,
+    oauthResource: input.oauthResource,
     extra: input.extra,
     emitAnonymousEvent: input.emitAnonymousEvent,
   };

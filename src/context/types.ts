@@ -83,7 +83,7 @@ export interface McpAnchor {
 
 /**
  * Callback that resolves identity for one request. The SDK passes
- * `extra.authInfo`, which is the common MCP-provided source for OAuth claims;
+ * `extra.authInfo` without the token, which is the common MCP-provided source for OAuth claims;
  * consumers may also consult their own trusted application or request-local
  * context. The SDK never guesses — the consumer specifies the mapping.
  */
@@ -131,9 +131,9 @@ export interface McpClientInfo {
 
 /** Inputs to {@link ClientInfoResolver}. SDK-free, like {@link IdentityResolver}. */
 export interface ResolveClientInfoInput {
-  /** `extra.authInfo` for this request — OAuth claims, including `clientId`. */
+  /** `extra.authInfo` for this request, without the token. */
   authInfo?: Record<string, unknown>;
-  /** Request headers (Streamable HTTP only); absent over stdio. */
+  /** Non-credential request headers (Streamable HTTP only); absent over stdio. */
   headers?: Record<string, string | string[] | undefined>;
 }
 
@@ -178,6 +178,9 @@ export interface McpServerContext {
   server: McpServerInfo;
   /** How the subject authenticated; values are server-specific (e.g. `"OAuth"`). */
   authType?: string;
+  /** OAuth scopes and resource for the current request, not the connection. */
+  oauthScopes?: string[];
+  oauthResource?: string;
   /** Mutable enrichment bag for domain values without a top-level field. @public */
   extra?: Record<string, unknown>;
   /**
@@ -276,6 +279,8 @@ export interface McpRequestInfo {
  * request info, and an error slot. Handed to instrumented tool handlers.
  */
 export interface McpToolContext extends McpServerContext {
+  modelName?: string;
+  modelSource?: 'client-metadata' | 'self-reported';
   /** @public */
   tool: McpToolMeta;
   request?: McpRequestInfo;

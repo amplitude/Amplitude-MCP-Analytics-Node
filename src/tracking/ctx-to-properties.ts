@@ -40,6 +40,8 @@ export function ctxToAmplitudeFields(ctx: McpServerContext): AmplitudeFields<Def
   if (userAgent != null) eventFields.userAgent = userAgent;
   const oauthClientId = clientString(client?.oauthClientId);
   if (oauthClientId != null) eventFields.oauthClientId = oauthClientId;
+  if (ctx.oauthScopes != null) eventFields.oauthScopes = ctx.oauthScopes;
+  if (ctx.oauthResource != null) eventFields.oauthResource = ctx.oauthResource;
   if (surface != null) eventFields.clientSurface = surface;
   if (ctx.server.version != null) eventFields.serverVersion = ctx.server.version;
   if (ctx.server.type != null) eventFields.serverType = ctx.server.type;
@@ -66,6 +68,8 @@ export function ctxToAmplitudeFieldsForTool(ctx: McpToolContext): AmplitudeField
   const base = ctxToAmplitudeFields(ctx);
   const fields: DefaultToolFields = { ...base.event_properties, toolName: ctx.tool.name };
 
+  if (ctx.modelName != null) fields.modelName = ctx.modelName;
+  if (ctx.modelSource != null) fields.modelSource = ctx.modelSource;
   if (ctx.tool.owner != null) fields.toolOwner = ctx.tool.owner;
   const tags = ctx.tool.tags;
   if (Array.isArray(tags) && tags.length > 0) fields.toolTags = tags as string[];

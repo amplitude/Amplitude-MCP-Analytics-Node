@@ -128,7 +128,21 @@ export function getRequestHandlers(
  */
 export type RegisteredToolState = 'missing' | 'disabled' | 'enabled';
 
-const DISPATCH_WRAPPED = Symbol('dispatchWrapped');
+const observedCallbacks = new WeakMap<object, object>();
+
+/** @internal */
+export function readRegisteredTool(server: object, name: string): Record<string, unknown> | undefined {
+  if (!('_registeredTools' in server) || !isRecord(server._registeredTools)) return undefined;
+  if (!Object.prototype.hasOwnProperty.call(server._registeredTools, name)) return undefined;
+  const tool = server._registeredTools[name];
+  return isRecord(tool) ? tool : undefined;
+}
+
+/** Find the underlying handler even if it has a dispatch observer. @internal */
+export function readRegisteredToolCallback(tool: Record<string, unknown>): object | undefined {
+  const callback = tool.handler ?? tool.callback;
+  return typeof callback === 'function' ? observedCallbacks.get(callback) ?? callback : undefined;
+}
 
 /** Observe callbacks only after SDK input validation, on either server line. @internal */
 export function observeRegisteredToolDispatch(
@@ -137,23 +151,18 @@ export function observeRegisteredToolDispatch(
   onDispatch: (extra: unknown) => void,
 ): void {
   if (name == null) return;
-  type Callback = ((...args: unknown[]) => unknown) & { [DISPATCH_WRAPPED]?: boolean };
-  const registry = (server as {
-    _registeredTools?: Record<string, { handler?: Callback; executor?: Callback; callback?: Callback }>;
-  })._registeredTools;
-  if (registry == null || !Object.prototype.hasOwnProperty.call(registry, name)) return;
-  const tool = registry[name];
+  const tool = readRegisteredTool(server, name);
   if (tool == null) return;
   const key = typeof tool.executor === 'function'
     ? 'executor'
     : typeof tool.handler === 'function' ? 'handler' : 'callback';
   const original = tool[key];
-  if (typeof original !== 'function' || original[DISPATCH_WRAPPED]) return;
-  const wrapped: Callback = function (this: unknown, ...args: unknown[]) {
+  if (typeof original !== 'function' || observedCallbacks.has(original)) return;
+  const wrapped = function (this: unknown, ...args: unknown[]) {
     onDispatch(args[args.length - 1]);
     return original.apply(this, args);
   };
-  wrapped[DISPATCH_WRAPPED] = true;
+  observedCallbacks.set(wrapped, original);
   tool[key] = wrapped;
 }
 
@@ -175,14 +184,12 @@ export function lookupRegisteredTool(
 ): RegisteredToolState | undefined {
   if (name == null) return undefined;
 
-  const registry = (server as { _registeredTools?: Record<string, { enabled?: boolean } | undefined> })
-    ._registeredTools;
-  if (registry == null || typeof registry !== 'object') return undefined;
-
-  if (!Object.prototype.hasOwnProperty.call(registry, name)) return 'missing';
+  if (!('_registeredTools' in server) || !isRecord(server._registeredTools)) return undefined;
+  const tool = readRegisteredTool(server, name);
+  if (tool == null) return 'missing';
   // `enabled` has been present since the SDK gained `tool.disable()`; treat an
   // absent flag as live rather than inventing a disabled state.
-  return registry[name]?.enabled === false ? 'disabled' : 'enabled';
+  return tool.enabled === false ? 'disabled' : 'enabled';
 }
 
 /** One request, with the v1/v2 field move already applied. @internal */
@@ -212,9 +219,12 @@ export interface NormalizedRequest {
   isHttp: boolean;
   /** Case-insensitive single-value header read. Never throws. */
   header(name: string): string | undefined;
+  authorizationScheme(): 'bearer' | 'basic' | undefined;
+  hasHeader(name: string): boolean;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/** @internal */
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -232,6 +242,8 @@ function emptyRequest(): NormalizedRequest {
     headers: undefined,
     isHttp: false,
     header: () => undefined,
+    authorizationScheme: () => undefined,
+    hasHeader: () => false,
   };
 }
 
@@ -253,8 +265,9 @@ function readHeaderValue(source: unknown, name: string): string | undefined {
   }
   if (!isRecord(source)) return undefined;
   const target = name.toLowerCase();
-  for (const [key, value] of Object.entries(source)) {
+  for (const key of Object.keys(source)) {
     if (key.toLowerCase() !== target) continue;
+    const value = source[key];
     if (typeof value === 'string') return value;
     if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
     return undefined;
@@ -262,20 +275,49 @@ function readHeaderValue(source: unknown, name: string): string | undefined {
   return undefined;
 }
 
+function isCredentialHeader(name: string): boolean {
+  return ['authorization', 'proxy-authorization', 'x-api-key', 'cookie', 'set-cookie'].includes(name.toLowerCase());
+}
+
+function hasHeader(source: unknown, name: string): boolean {
+  if (isHeaders(source)) return source.has(name);
+  return isRecord(source) && Object.keys(source).some((key) => key.toLowerCase() === name);
+}
+
 /**
- * Header record passed to a host resolver. A Web `Headers` is copied; a plain
- * record is returned as-is so a v1 array-valued header is unchanged.
+ * Header record passed to a host resolver, excluding credential headers.
  */
 function headersRecord(source: unknown): Record<string, string | string[] | undefined> | undefined {
   if (isHeaders(source)) {
     const out: Record<string, string | string[] | undefined> = {};
-    source.forEach((value, key) => {
-      out[key] = value;
-    });
+    for (const key of source.keys()) {
+      if (!isCredentialHeader(key)) out[key] = source.get(key) ?? undefined;
+    }
     return out;
   }
   if (!isRecord(source)) return undefined;
+  const keys = Object.keys(source);
+  if (keys.some(isCredentialHeader)) {
+    const headers: Record<string, string | string[] | undefined> = {};
+    for (const key of keys) {
+      if (isCredentialHeader(key)) continue;
+      const value = source[key];
+      if (typeof value === 'string' || Array.isArray(value) || value === undefined) {
+        Object.defineProperty(headers, key, { value, enumerable: true });
+      }
+    }
+    return headers;
+  }
   return source as Record<string, string | string[] | undefined>;
+}
+
+function authClaims(source: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(source)) return undefined;
+  const claims = Object.create(null);
+  for (const key of Object.getOwnPropertyNames(source)) {
+    if (key !== 'token') Object.defineProperty(claims, key, { get: () => source[key], enumerable: true });
+  }
+  return claims;
 }
 
 /**
@@ -302,16 +344,27 @@ export function readRequest(extraOrCtx: unknown): NormalizedRequest {
       envelope: isRecord(envelopeRaw) ? envelopeRaw : undefined,
       sessionId: readSessionId(extraOrCtx.sessionId),
       requestId: readRequestId(mcpReq != null ? mcpReq.id : extraOrCtx.requestId),
-      authInfo: isRecord(authRaw) ? authRaw : undefined,
+      authInfo: authClaims(authRaw),
       headers: headersRecord(headerSource),
       isHttp: http != null || requestInfo != null,
       header: (name: string) => {
         try {
-          return readHeaderValue(headerSource, name);
+          return isCredentialHeader(name) ? undefined : readHeaderValue(headerSource, name);
         } catch {
           return undefined;
         }
       },
+      authorizationScheme: () => {
+        try {
+          const authorization = readHeaderValue(headerSource, 'authorization');
+          if (authorization == null) return undefined;
+          if (/^bearer\s/i.test(authorization)) return 'bearer';
+          if (/^basic\s/i.test(authorization)) return 'basic';
+        } catch {
+          return undefined;
+        }
+      },
+      hasHeader: (name) => hasHeader(headerSource, name),
     };
   } catch {
     return emptyRequest();
