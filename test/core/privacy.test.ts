@@ -237,6 +237,12 @@ describe('PrivacyConfig', () => {
     expect(redactPiiPatterns('')).toBe('');
   });
 
+  it('redacts credential-like emails without affecting URL userinfo', () => {
+    expect(redactPiiPatterns('sk_live_1234567890abcdef@example.com https://user:pass@host')).toBe(
+      '[email] https://[REDACTED]@host',
+    );
+  });
+
   it('caps string leaves after custom redaction and leaves capped values unchanged', () => {
     const privacy = new PrivacyConfig({ customRedactionPatterns: ['sensitive'] });
     const options = { maxStringLength: 12 };

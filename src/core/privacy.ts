@@ -225,8 +225,8 @@ export function redactPiiPatterns(text: unknown): string {
     return text as string;
   }
   let result = redactPemBlocks(text).replace(URL_CREDENTIALS_RE, `$1${REDACTED}@`);
-  for (const pattern of CREDENTIAL_PATTERNS) result = result.replace(pattern, REDACTED);
   result = result.replace(EMAIL_RE, '[email]');
+  for (const pattern of CREDENTIAL_PATTERNS) result = result.replace(pattern, REDACTED);
   result = result.replace(CREDIT_CARD_RE, redactCreditCardCandidate);
   // International before the domestic pattern, so `+1 (415) 555-2671` is one
   // token instead of a leftover `+1` plus a domestic match.
