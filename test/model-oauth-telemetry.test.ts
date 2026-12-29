@@ -9,6 +9,7 @@ import { AmplitudeMCPAnalytics } from '../src/client.js';
 import { MCPAnalyticsConfig } from '../src/config.js';
 import { createServerContext } from '../src/context/index.js';
 import { buildServerContext, buildToolContext } from '../src/core/build-context.js';
+import { enableModelParam, installModelToolParam, readReportedModel } from '../src/core/model-tool-param.js';
 import { trackServerEvent } from '../src/tracking/track-server-event.js';
 import type { AmplitudeEvent } from '../src/types.js';
 
@@ -103,6 +104,54 @@ describe('request authentication telemetry', () => {
       oauthScopes: undefined, oauthResource: undefined,
     });
     expect(buildServerContext(base, {}).authType).toBeUndefined();
+  });
+});
+
+describe('synthetic model parameter schema composition', () => {
+  const model = { type: 'object', properties: { llm_model: { type: 'string' } }, required: ['llm_model'] };
+
+  function install(schema: Record<string, unknown>) {
+    const callback = () => undefined;
+    enableModelParam(callback);
+    const tool = { name: 'test', inputSchema: schema };
+    const call = vi.fn((request: unknown, _extra: unknown) => request);
+    const handlers = new Map<string, (request: unknown, extra: unknown) => unknown>([
+      ['tools/list', () => ({ tools: [tool] })],
+      ['tools/call', call],
+    ]);
+    const server = {
+      _requestHandlers: handlers,
+      _registeredTools: { test: { inputSchema: schema, callback } },
+      toolInputSchemaJson: () => schema,
+    };
+    installModelToolParam(server, server);
+    return { callback, tool, call, handlers };
+  }
+
+  it.each([
+    { allOf: [{ $ref: '#' }, { $ref: '#/$defs/a~1b~0%20c' }], $defs: { 'a/b~ c': model } },
+    { anyOf: [{ $ref: '#/definitions/model' }], definitions: { model } },
+  ])('preserves a required model argument declared through a local reference', (schema) => {
+    const { callback, tool, call, handlers } = install(schema);
+    const request = { params: { name: 'test', arguments: { llm_model: 'application value' } } };
+    const extra = {};
+    expect(handlers.get('tools/list')?.({}, extra)).toEqual({ tools: [tool] });
+    handlers.get('tools/call')?.(request, extra);
+    expect(call).toHaveBeenCalledWith(request, extra);
+    expect(readReportedModel(extra, callback)).toBeUndefined();
+  });
+
+  it.each(['anyOf', 'oneOf'])('does not advertise on a closed %s branch', (keyword) => {
+    const open = { type: 'object', properties: { message: { type: 'string' } } };
+    const { tool, handlers } = install({
+      [keyword]: [open, { $ref: '#/$defs/closed' }],
+      $defs: { closed: { ...open, additionalProperties: false } },
+    });
+    expect(handlers.get('tools/list')?.({}, {})).toEqual({ tools: [tool] });
+    const compatible = install({ [keyword]: [open, open] });
+    expect(compatible.handlers.get('tools/list')?.({}, {})).toMatchObject({
+      tools: [{ inputSchema: { properties: { llm_model: { type: 'string' } } } }],
+    });
   });
 });
 

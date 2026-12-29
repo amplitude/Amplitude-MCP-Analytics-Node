@@ -39,11 +39,56 @@ function readModelHandler(server: object, name: string): object | undefined {
   return isRecord(shape) && !Object.hasOwn(shape, MODEL_PARAM) ? callback : undefined;
 }
 
+function resolveLocalRef(root: Record<string, unknown>, ref: unknown): unknown {
+  if (typeof ref !== 'string' || !ref.startsWith('#')) return undefined;
+  let pointer: string;
+  try {
+    pointer = decodeURIComponent(ref.slice(1));
+  } catch {
+    return undefined;
+  }
+  if (pointer === '') return root;
+  if (!pointer.startsWith('/')) return undefined;
+  let value: unknown = root;
+  for (const token of pointer.slice(1).split('/')) {
+    if (/~(?![01])/.test(token)) return undefined;
+    const key = token.replaceAll('~1', '/').replaceAll('~0', '~');
+    if (Array.isArray(value)) {
+      if (!/^(0|[1-9]\d*)$/.test(key) || !Object.hasOwn(value, key)) return undefined;
+      value = value[Number(key)];
+    } else if (isRecord(value) && Object.hasOwn(value, key)) {
+      value = value[key];
+    } else {
+      return undefined;
+    }
+  }
+  return value;
+}
+
+function matchesSchema(
+  root: Record<string, unknown>,
+  predicate: (schema: Record<string, unknown>, inUnion: boolean) => boolean,
+): boolean {
+  const visited = new Set<object>();
+  const visitedInUnion = new Set<object>();
+  function visit(schema: unknown, inUnion: boolean): boolean {
+    if (!isRecord(schema)) return false;
+    const seen = inUnion ? visitedInUnion : visited;
+    if (seen.has(schema)) return false;
+    seen.add(schema);
+    if (predicate(schema, inUnion) || visit(resolveLocalRef(root, schema.$ref), inUnion)) return true;
+    return (['allOf', 'anyOf', 'oneOf'] as const).some((key) => {
+      const branches = schema[key];
+      return Array.isArray(branches) && branches.some((branch: unknown) =>
+        visit(branch, inUnion || key !== 'allOf'));
+    });
+  }
+  return visit(root, false);
+}
+
 function hasDeclaredModelParam(schema: Record<string, unknown>): boolean {
-  if (isRecord(schema.properties) && Object.hasOwn(schema.properties, MODEL_PARAM)) return true;
-  return [schema.allOf, schema.anyOf, schema.oneOf].some((branches) =>
-    Array.isArray(branches) && branches.some((branch: unknown) => isRecord(branch) && hasDeclaredModelParam(branch)),
-  );
+  return matchesSchema(schema, (node) =>
+    isRecord(node.properties) && Object.hasOwn(node.properties, MODEL_PARAM));
 }
 
 function advertiseModelParam(result: unknown, server: object): unknown {
@@ -54,6 +99,7 @@ function advertiseModelParam(result: unknown, server: object): unknown {
       if (!isRecord(tool) || typeof tool.name !== 'string' || !isRecord(tool.inputSchema) ||
         readModelHandler(server, tool.name) == null || hasDeclaredModelParam(tool.inputSchema)) return tool;
       const schema = tool.inputSchema;
+      if (matchesSchema(schema, (node, inUnion) => inUnion && node.additionalProperties === false)) return tool;
       return {
         ...tool,
         inputSchema: {
