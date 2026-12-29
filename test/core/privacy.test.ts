@@ -193,6 +193,68 @@ describe('redactPiiPatterns', () => {
 });
 
 describe('PrivacyConfig', () => {
+  it('masks sensitive keys (including non-string values) without masking token metadata', () => {
+    const privacy = new PrivacyConfig();
+    const payload = {
+      Authorization: 'anything',
+      apiKey: 123,
+      'x-API-key': 'anything',
+      client_secret: { opaque: 'anything' },
+      nested: [{ access_token: 'anything', 'Set-Cookie': ['anything'], password: false }],
+      max_tokens: 5,
+      token_count: 6,
+      tokenizer: 'test',
+    };
+    expect(privacy.redactValue(payload)).toEqual({
+      Authorization: '[REDACTED]',
+      apiKey: '[REDACTED]',
+      'x-API-key': '[REDACTED]',
+      client_secret: '[REDACTED]',
+      nested: [{ access_token: '[REDACTED]', 'Set-Cookie': '[REDACTED]', password: '[REDACTED]' }],
+      max_tokens: 5,
+      token_count: 6,
+      tokenizer: 'test',
+    });
+    expect(new PrivacyConfig({ redactPii: false }).redactValue(payload)).toEqual(payload);
+  });
+
+  it.each([
+    `sk-${'a'.repeat(20)}`, `pk-${'a'.repeat(20)}`, `rk-${'a'.repeat(20)}`,
+    `ghp_${'a'.repeat(36)}`, `github_pat_${'a'.repeat(22)}`, `glpat-${'a'.repeat(20)}`,
+    'xoxb-fake-token-placeholder', 'xapp-fake-token-placeholder', `npm_${'a'.repeat(36)}`,
+    `AIza${'a'.repeat(35)}`, `AKIA${'X'.repeat(16)}`, `ASIA${'X'.repeat(16)}`,
+    'eyJexample.example.signature', 'Bearer fake.token', 'Basic ZXhhbXBsZTpmYWtl',
+    '-----BEGIN ENCRYPTED PRIVATE KEY-----\nnot-a-real-key\n-----END ENCRYPTED PRIVATE KEY-----',
+  ])('masks synthetic credential %s', (credential) => {
+    expect(redactPiiPatterns(`begin ${credential} end`)).toBe('begin [REDACTED] end');
+  });
+
+  it('masks URL userinfo before email rules and tolerates incomplete PEM blocks', () => {
+    expect(redactPiiPatterns('postgres://user:pass@example.com/db user@example.com Basic setup')).toBe(
+      'postgres://[REDACTED]@example.com/db [email] Basic setup',
+    );
+    expect(redactPiiPatterns('key: -----BEGIN PRIVATE KEY-----\nnot-a-real-key')).toBe('key: [REDACTED]');
+    expect(redactPiiPatterns('')).toBe('');
+  });
+
+  it('caps string leaves after custom redaction and leaves capped values unchanged', () => {
+    const privacy = new PrivacyConfig({ customRedactionPatterns: ['sensitive'] });
+    const options = { maxStringLength: 12 };
+    const redacted = privacy.redactValue(['', 'sensitive', { note: 'sensitive and more' }], options);
+    expect(redacted).toEqual(['', '[REDACTED]', { note: '[REDACTED] …' }]);
+    expect(privacy.redactValue(redacted, options)).toEqual(redacted);
+    expect(privacy.redactValue('123456789012')).toBe('123456789012');
+  });
+
+  it('detects base64 before custom rules alter it and again after custom redaction', () => {
+    const privacy = new PrivacyConfig({
+      customRedactionPatterns: ['AAA'],
+      customRedactionFn: (text) => text === 'new image' ? PNG_BASE64 : text,
+    });
+    expect(privacy.redactValue(PNG_BASE64)).toBe(REDACTED_IMAGE_PLACEHOLDER);
+    expect(privacy.redactValue('new image')).toBe(REDACTED_IMAGE_PLACEHOLDER);
+  });
+
   it('walks nested objects and arrays, and leaves keys and primitives alone', () => {
     const privacy = new PrivacyConfig();
     expect(

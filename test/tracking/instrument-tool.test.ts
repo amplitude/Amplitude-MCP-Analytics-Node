@@ -3,6 +3,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createServerContext, getCurrentContext } from '../../src/context/index.js';
 import type { McpServerContext, McpToolContext } from '../../src/context/types.js';
 import type { McpExtra } from '../../src/core/mcp.js';
+import { PrivacyConfig } from '../../src/core/privacy.js';
 import { instrumentTool } from '../../src/tracking/instrument-tool.js';
 import type { AmplitudeClientLike, AmplitudeEvent } from '../../src/types.js';
 
@@ -560,6 +561,27 @@ describe('instrumentTool', () => {
   });
 
   describe('parameter capture', () => {
+    it('applies the configured redaction once to derived facts before emitting', async () => {
+      const { client, tracked } = makeAmplitude();
+      const wrapped = instrumentTool(
+        {
+          ...mkDeps(client, () => boundCtx()),
+          privacy: new PrivacyConfig({ redactPii: false, customRedactionFn: (text) => `*${text}` }),
+        },
+        async (_args: { q: string }, _extra: McpExtra) => ok(),
+        {
+          name: 'search_docs',
+          extra: { '[MCP] Param: details': 'shadowed', note: 'other content' },
+          paramCapture: { derive: () => ({ details: ['user@example.com', 'x'.repeat(256)] }) },
+        },
+      );
+      await wrapped({ q: 'private search' }, legacyExtra);
+      expect(tracked[0]?.event_properties?.['[MCP] Param: details']).toEqual([
+        '*user@example.com', `*${'x'.repeat(254)}…`,
+      ]);
+      expect(tracked[0]?.event_properties?.note).toBe('*other content');
+    });
+
     it('captures shape and derived metadata for a schema-taking handler', async () => {
       const { client, tracked } = makeAmplitude();
       const wrapped = instrumentTool(

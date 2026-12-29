@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ToolParamCapture } from '../context/types.js';
+import { PrivacyConfig } from '../core/privacy.js';
 import type { Logger } from '../utils/logger.js';
 import { EVENT_PROPERTY_KEYS as K } from './constants.js';
 
@@ -9,13 +10,12 @@ const DERIVED_PARAM_MAX = 8;
 const DERIVED_VALUE_MAX = 256;
 const TRUNCATION_MARKER = '…';
 const SAFE_IDENTIFIER = /^[A-Za-z0-9_.:\-/]{1,64}$/;
+const DEFAULT_PRIVACY = new PrivacyConfig();
 
 /** Validated tool-level capture policy. @internal */
 export interface ResolvedToolParamCapture {
   routeKey?: string;
-  derive?: (
-    params: Record<string, unknown>,
-  ) => Record<string, string | number | boolean>;
+  derive?: ToolParamCapture['derive'];
   never: readonly string[];
 }
 
@@ -98,6 +98,7 @@ export function captureParamProperties(
     policy?: ResolvedToolParamCapture;
     logger: Logger;
     toolName: string;
+    privacy?: PrivacyConfig;
   },
 ): CapturedParamProperties {
   const excluded = new Set([
@@ -115,6 +116,7 @@ export function captureParamProperties(
       options.policy?.derive,
       options.logger,
       options.toolName,
+      options.privacy ?? DEFAULT_PRIVACY,
     ),
   };
 }
@@ -202,6 +204,7 @@ function deriveMetadataProperties(
   derive: ResolvedToolParamCapture['derive'],
   logger: Logger,
   toolName: string,
+  privacy: PrivacyConfig,
 ): Record<string, unknown> {
   if (derive == null) return {};
 
@@ -223,21 +226,35 @@ function deriveMetadataProperties(
     if (Object.keys(properties).length >= DERIVED_PARAM_MAX) break;
     if (excluded.has(key) || !SAFE_IDENTIFIER.test(key)) continue;
 
-    const value = (values as Record<string, unknown>)[key];
-    if (!isSafeDerivedValue(value)) continue;
-    properties[`[MCP] Param: ${key}`] = value;
+    const value = normalizeDerivedValue((values as Record<string, unknown>)[key], new Set());
+    if (value === undefined) continue;
+    properties[`[MCP] Param: ${key}`] = privacy.redactProperty(key, value, {
+      maxStringLength: DERIVED_VALUE_MAX,
+    });
   }
   return properties;
 }
 
-function isSafeDerivedValue(
-  value: unknown,
-): value is string | number | boolean {
-  if (typeof value === 'boolean') return true;
-  if (typeof value === 'number') return Number.isFinite(value);
-  return (
-    typeof value === 'string' &&
-    value.length <= DERIVED_VALUE_MAX &&
-    !/[@\n\r"']/.test(value)
-  );
+function normalizeDerivedValue(value: unknown, ancestors: Set<object>): unknown {
+  if (typeof value === 'boolean' || typeof value === 'string') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (value == null || typeof value !== 'object' || ancestors.has(value)) return undefined;
+
+  const array = Array.isArray(value);
+  if (!array) {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== null && prototype !== Object.prototype) return undefined;
+  }
+  ancestors.add(value);
+  const result = array
+    ? Array.from(value as readonly unknown[], (item) => normalizeDerivedValue(item, ancestors))
+        .filter((item) => item !== undefined)
+    : Object.fromEntries(
+        Object.entries(value).flatMap(([key, item]) => {
+          const normalized = normalizeDerivedValue(item, ancestors);
+          return normalized === undefined ? [] : [[key, normalized]];
+        }),
+      );
+  ancestors.delete(value);
+  return result;
 }

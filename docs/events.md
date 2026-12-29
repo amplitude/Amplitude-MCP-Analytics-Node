@@ -437,7 +437,7 @@ The default tool-execution event — one per call of a handler wrapped with
 | `[MCP] Param Count` | number | schema-taking handlers, unless shape capture is disabled | Top-level supplied key count after global/tool exclusions. Includes names omitted from `[MCP] Param Keys` |
 | `[MCP] Param Shape` | string | schema-taking handlers, unless shape capture is disabled | Deterministic shallow shape: types, bucketed string lengths, and array/object counts. Capped at 1,024 characters including the visible `…` marker |
 | `[MCP] Param Fingerprint` | string | schema-taking handlers, unless shape capture is disabled | First 12 hexadecimal characters of SHA-256 over the emitted shape |
-| `[MCP] Param: <key>` | string, number, or boolean | when the tool declares a valid `paramCapture.derive` fact | Tool-authored derived metadata after the SDK's key, value, and count backstops |
+| `[MCP] Param: <key>` | string, finite number, boolean, plain object, or array | when the tool declares a valid `paramCapture.derive` fact | Tool-authored derived metadata after redaction |
 | `[MCP] Error Message` | string | on failure | Message of the classified error |
 | `[MCP] Error Code` | string | on failure, when a specific code is known | Machine-readable error identifier — the host's `code` from `analytics.toolError()`, or a thrown error's own `err.code`. Absent for a bare thrown exception with no code |
 | `[MCP] Error Type` | string | on failure | Error category — see [Error classification](#error-classification) |
@@ -506,9 +506,10 @@ an identifier-like string, a finite number, or a boolean. Do not point it at
 high-cardinality id fields.
 
 Servers can also opt in through `McpToolMeta.paramCapture.derive`. It emits up
-to eight scalar `[MCP] Param: <key>` facts. Property suffixes must be bounded
-identifier-like names. String values longer than 256 characters or containing
-`@`, quotes, or newlines are dropped, as are `NaN` and `Infinity`. A callback
+to eight `[MCP] Param: <key>` facts. Property suffixes must be bounded
+identifier-like names. Values are redacted recursively and each string is capped
+at 256 characters after redaction, including the trailing `…` if truncated.
+Unsupported values such as `NaN` and `Infinity` are omitted. A callback
 that throws or returns the wrong shape emits no derived facts and cannot affect
 the handler.
 
@@ -845,7 +846,7 @@ delivery. Reserved dimension fields — user id, device id, group, session id,
 server and tool names, error type, and the other `[MCP] ` properties except
 `[MCP] Rationale`, `[MCP] Error Message`, and `[MCP] Error Message Normalized` — are not.
 These free-text properties and opt-in `[MCP] Param:` values are redacted. The SDK
-does not otherwise escape or truncate those strings. Apply output encoding
+does not escape those strings. Apply output encoding
 where the data is rendered. See
 [Privacy and redaction](../README.md#privacy-and-redaction).
 
@@ -896,7 +897,7 @@ events.
 | `[MCP] Param Fingerprint` | string | `Tool Call Response` (schema-taking handlers, shape capture enabled) |
 | `[MCP] Param Keys` | string[] | `Tool Call Response` (schema-taking handlers, shape capture enabled) |
 | `[MCP] Param Shape` | string | `Tool Call Response` (schema-taking handlers, shape capture enabled) |
-| `[MCP] Param: <key>` | string, number, or boolean | `Tool Call Response` (when declared by `paramCapture.derive`) |
+| `[MCP] Param: <key>` | string, finite number, boolean, plain object, or array | `Tool Call Response` (when declared by `paramCapture.derive`) |
 | `[MCP] Protocol Version` | string | All (when known) |
 | `[MCP] Rationale` | string | Tool-scope (opt-in, via `setRationale`) |
 | `[MCP] Rejection Reason` | string | `Tool Call Rejected` |

@@ -5,7 +5,7 @@ import type { McpToolContext } from '../../context/types.js';
 import type { AmplitudeClientLike } from '../../types.js';
 import { EVENT_PROPERTY_KEYS as K, TOOL_CALL_RESPONSE } from '../constants.js';
 import { sanitizeErrorMessage } from '../sanitize-error-message.js';
-import { trackToolEvent } from '../track-tool-event.js';
+import { trackToolEventWithDerivedParams } from '../track-tool-event.js';
 
 /** What a single tool call produced, as observed by the instrumentation wrapper. @internal */
 interface ToolCallOutcome {
@@ -19,6 +19,7 @@ interface ToolCallOutcome {
   responseSizeBytes?: number;
   /** Bounded parameter metadata derived by the instrumentation wrapper. */
   paramProperties?: Record<string, unknown>;
+  derivedParamProperties?: Record<string, unknown>;
 }
 
 /**
@@ -59,5 +60,5 @@ export function emitToolCallResponse(
     }
   }
 
-  trackToolEvent(amplitude, ctx, TOOL_CALL_RESPONSE, properties, { privacy });
+  trackToolEventWithDerivedParams(amplitude, ctx, TOOL_CALL_RESPONSE, properties, { privacy }, outcome.derivedParamProperties);
 }
