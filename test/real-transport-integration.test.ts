@@ -212,6 +212,32 @@ describe('real Streamable HTTP transport — stateless', () => {
     expect(typeof propsOf(calls[0])['[MCP] User Agent']).toBe('string');
     expect(propsOf(calls[0])['[MCP] Protocol Version']).toEqual(expect.any(String));
   });
+
+  it('emits the HTTP trace id with explicit identity on a real stateless tool call', async () => {
+    const h = await statelessHarness();
+    cleanup.push(h.close);
+    const client = new Client({ name: 'real-client', version: '4.5.6' });
+    const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+    try {
+      await client.connect(new StreamableHTTPClientTransport(h.url, {
+        requestInit: { headers: { traceparent: `00-${traceId}-00f067aa0ba902b7-01` } },
+      }));
+      await client.callTool({ name: 'ping', arguments: {} });
+    } finally {
+      await client.close();
+    }
+
+    const calls = only(h.events, '[MCP] Tool Call Response');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      user_id: 'real-user-1',
+      event_properties: {
+        '[MCP] Anchor Type': 'trace',
+        '[MCP] Session ID': 'no-session',
+        '[MCP] Trace ID': traceId,
+      },
+    });
+  });
 });
 
 describe('real Streamable HTTP transport — session-bearing', () => {

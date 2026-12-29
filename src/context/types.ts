@@ -42,6 +42,7 @@ export interface McpCorrelation {
    * existing Amplitude user.
    */
   subjectId?: string;
+  traceId?: string;
   episodeAnchorType: McpEpisodeAnchorType;
   episodeAnchorConfidence: McpEpisodeAnchorConfidence;
 }

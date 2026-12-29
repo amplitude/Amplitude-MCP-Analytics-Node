@@ -221,6 +221,11 @@ conversation, run/job, transport session, W3C trace, then inferred. These
 properties do not replace `[MCP] Session ID`; legacy session semantics remain
 unchanged.
 
+When valid W3C trace context is propagated, tool-scope events include
+`[MCP] Trace ID`, even when an explicit `user_id` is available. The SDK uses
+the HTTP `traceparent` header first and falls back to `_meta.traceparent` if
+the header is missing or invalid.
+
 ### Client attribution
 
 Events report how the SDK obtained the raw client name and which signal
