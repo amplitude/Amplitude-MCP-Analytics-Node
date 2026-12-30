@@ -6,7 +6,8 @@ import { PrivacyConfig } from './core/privacy.js';
 export interface AutocaptureConfig {
   /**
    * Umbrella default for the server connection / capability events:
-   * `[MCP] Session Initialized`, `[MCP] Session Ended`, `[MCP] Tools Listed`.
+   * `[MCP] Session Initialized`, `[MCP] Session Ended`, `[MCP] Tools Listed`,
+   * and `[MCP] Elicitation Completed`.
    * Overridable per sub-family via {@link sessionLifecycle} /
    * {@link toolsListed} — e.g. hosts that build one `McpServer` per HTTP
    * request typically want `{ sessionLifecycle: false, toolsListed: true }`,
@@ -48,7 +49,8 @@ export interface AutocaptureConfig {
  * never the raw message. It is omitted when the message is empty or dropped.
  *
  * Applied to every event that carries the property: `[MCP] Tools Listed`,
- * `[MCP] Tool Call Response`, and `[MCP] Tool Call Rejected`. The same
+ * `[MCP] Tool Call Response`, `[MCP] Tool Call Rejected`, and
+ * `[MCP] Elicitation Completed`. The same
  * function redacts `[MCP] Feedback Comment` when comment capture is on.
  *
  * A sanitizer that throws is treated as `null`. It fails **closed** — the raw

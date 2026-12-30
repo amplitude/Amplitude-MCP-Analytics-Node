@@ -32,6 +32,7 @@ export const ERROR_MESSAGE_MAX = 500;
 export const SESSION_INITIALIZED = '[MCP] Session Initialized';
 export const SESSION_ENDED = '[MCP] Session Ended';
 export const TOOLS_LISTED = '[MCP] Tools Listed';
+export const ELICITATION_COMPLETED = '[MCP] Elicitation Completed';
 
 /**
  * Opt-in feedback event. Emitted only for a tool registered with
@@ -65,6 +66,7 @@ export const EVENT_PROPERTY_KEYS = {
   clientFamily: '[MCP] Client Family',
   clientSurface: '[MCP] Client Surface',
   clientVersion: '[MCP] Client Version',
+  clientCapabilities: '[MCP] Client Capabilities',
   /** OAuth `client_id` — a client *registration*, deliberately not folded into
    *  `[MCP] Client Name` (see {@link McpClientInfo.oauthClientId}). */
   oauthClientId: '[MCP] OAuth Client ID',
@@ -119,6 +121,8 @@ export const EVENT_PROPERTY_KEYS = {
   toolNames: '[MCP] Tool Names',
   toolNamesTruncated: '[MCP] Tool Names Truncated',
   sessionDuration: '[MCP] Session Duration',
+  elicitationAction: '[MCP] Elicitation Action',
+  elicitationMode: '[MCP] Elicitation Mode',
   // opt-in feedback outcome
   feedbackHelpful: '[MCP] Feedback Helpful',
   feedbackReason: '[MCP] Feedback Reason',

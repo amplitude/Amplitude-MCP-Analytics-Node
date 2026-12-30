@@ -217,7 +217,10 @@ describe('v2 createMcpHandler on 2026-07-28', () => {
     const connect = async (clientId: keyof typeof versions) => {
       const client = new Client(
         { name: `host-${clientId}`, version: versions[clientId] },
-        { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+        {
+          versionNegotiation: { mode: { pin: '2026-07-28' } },
+          capabilities: clientId === 'alpha' ? { elicitation: { form: {} } } : { sampling: {} },
+        },
       );
       await client.connect(
         new StreamableHTTPClientTransport(listening.url, {
@@ -269,6 +272,7 @@ describe('v2 createMcpHandler on 2026-07-28', () => {
     const calls = events.filter((event) => event.event_type === '[MCP] Tool Call Response');
     expect(calls).toHaveLength(3);
     const omitted = calls.find((event) => event.user_id === 'user-omitted');
+    expect(omitted?.event_properties).not.toHaveProperty('[MCP] Client Capabilities');
     expectRawAttribution(omitted?.event_properties, 'unknown', undefined, 'node', '2026-07-28');
     const byUser = new Map(
       calls.filter((event) => event !== omitted)
@@ -285,6 +289,7 @@ describe('v2 createMcpHandler on 2026-07-28', () => {
         '[MCP] Protocol Version': '2026-07-28',
         '[MCP] Transport': 'streamable-http',
         '[MCP] OAuth Client ID': clientId,
+        '[MCP] Client Capabilities': clientId === 'alpha' ? ['elicitation', 'elicitation.form'] : ['sampling'],
       });
       expect(event.event_properties?.['[MCP] Anchor Type']).not.toBe('process');
     }

@@ -24,6 +24,7 @@
  */
 import { clientString } from '../context/client-attribution.js';
 import { isPromise } from '../utils/common.js';
+import { readClientCapabilities } from './client-capabilities.js';
 import {
   getRequestHandlers,
   type McpExtra,
@@ -48,7 +49,12 @@ const WRAPPED = Symbol.for('amplitude.mcp.initializeWrapped');
  */
 export function installInitializeHook(
   server: McpServerLike,
-  onInitialize: (clientInfo: unknown, protocolVersion: string | undefined, extra: McpExtra) => void,
+  onInitialize: (
+    clientInfo: unknown,
+    protocolVersion: string | undefined,
+    extra: McpExtra,
+    clientCapabilities: string[] | undefined,
+  ) => void,
 ): boolean {
   const handlers = getRequestHandlers(server);
   if (handlers == null) return false;
@@ -60,14 +66,15 @@ export function installInitializeHook(
   const wrapped: ServerRequestHandler = (request, extra) => {
     // Read `clientInfo` off the request before delegating: the params are the
     // only place it exists, and the handler does not echo it back.
-    const params = (request as { params?: { clientInfo?: unknown } }).params;
+    const params = (request as { params?: { clientInfo?: unknown; capabilities?: unknown } }).params;
     const clientInfo = params?.clientInfo;
     const report = (result: unknown): void => {
       try {
         const protocolVersion = result != null && typeof result === 'object' && 'protocolVersion' in result
           ? clientString(result.protocolVersion)
           : undefined;
-        onInitialize(clientInfo, protocolVersion, extra);
+        const capabilities = readClientCapabilities(params?.capabilities);
+        onInitialize(clientInfo, protocolVersion, extra, capabilities?.length ? capabilities : undefined);
       } catch {
         // Telemetry is best-effort — never let it break the handshake.
       }

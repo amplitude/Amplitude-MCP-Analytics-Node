@@ -20,6 +20,7 @@ import type {
 import { resolveIdentityFromChain, type ServerIdentity } from './identity.js';
 import { readRequest, type NormalizedRequest } from './mcp.js';
 import type { Logger } from '../utils/logger.js';
+import { isPlainObject, readClientCapabilities } from './client-capabilities.js';
 
 /**
  * Namespaced `_meta` keys defined by protocol revision `2026-07-28`, which
@@ -29,6 +30,7 @@ import type { Logger } from '../utils/logger.js';
  * standardized. @internal
  */
 const META_CLIENT_INFO = 'io.modelcontextprotocol/clientInfo';
+const META_CLIENT_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities';
 const META_AI_INVOCATION = 'io.modelcontextprotocol/aiInvocation';
 const META_PROTOCOL_VERSION = 'io.modelcontextprotocol/protocolVersion';
 const META_CONVERSATION_IDS = [
@@ -143,6 +145,18 @@ function resolveProtocolVersion(request: NormalizedRequest): string | undefined 
     ?? clientString(request.meta?.protocolVersion);
 }
 
+function resolveClientCapabilities(
+  request: NormalizedRequest,
+  inherited: string[] | undefined,
+): string[] | undefined {
+  const capabilities = readClientCapabilities(request.envelope?.[META_CLIENT_CAPABILITIES])
+    ?? readClientCapabilities(request.meta?.[META_CLIENT_CAPABILITIES])
+    ?? readClientCapabilities(request.envelope?.clientCapabilities)
+    ?? readClientCapabilities(request.meta?.clientCapabilities)
+    ?? inherited;
+  return capabilities?.length ? capabilities : undefined;
+}
+
 /** Read a non-empty string or finite numeric identifier from `_meta`. */
 function readMetaIdentifier(
   meta: Record<string, unknown> | undefined,
@@ -154,12 +168,6 @@ function readMetaIdentifier(
     if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   }
   return undefined;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }
 
 /**
@@ -410,6 +418,7 @@ function buildServerContextFromRequest(
     transport,
     anchor: resolvedAnchor,
     protocolVersion: resolveProtocolVersion(request) ?? clientString(serverCtx.protocolVersion),
+    clientCapabilities: resolveClientCapabilities(request, serverCtx.clientCapabilities),
     correlation: resolveCorrelation(request, resolvedAnchor, traceId),
     identity: resolved.identity,
     tenant: resolved.tenant ?? serverCtx.tenant,

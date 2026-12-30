@@ -1,6 +1,7 @@
 import { MCPAnalyticsConfig } from './config.js';
 import {
   createServerContext,
+  getCurrentContext,
   setIdentity as setIdentityOnCtx,
   setRationale as setRationaleOnCtx,
 } from './context/index.js';
@@ -32,6 +33,7 @@ import {
   type ServerScope,
 } from './core/server-scope.js';
 import { installInitializeHook } from './core/initialize-hook.js';
+import { installElicitationHook } from './core/elicitation-hook.js';
 import { installToolCallHook, wasToolCallDispatched } from './core/tool-call-hook.js';
 import { classifyPreDispatchRejection } from './core/tool-call-rejection.js';
 import { installToolsListHook } from './core/tools-list-hook.js';
@@ -45,6 +47,7 @@ import {
 import { buildToolError, classifyError, toolErrorResult, type ToolErrorInput } from './errors.js';
 import { ConfigurationError } from './exceptions.js';
 import {
+  emitElicitationCompleted,
   emitSessionEnded,
   emitSessionInitialized,
   emitToolCallRejected,
@@ -612,12 +615,36 @@ export class AmplitudeMCPAnalytics {
     let lifecycleHooksInstalled = false;
     let activeSession: { endCtx: McpServerContext; startMs: number } | undefined;
 
+    if (this.config.autocapture.serverEvents) {
+      installElicitationHook(lowLevelServer, (outcome) => {
+        const current = getCurrentContext();
+        if (scope.ctx == null) return;
+        let ctx = scope.ctx;
+        if (current != null && 'tool' in current) {
+          ctx = current;
+        } else if (ctx.identity.resolvedFrom === 'anonymous') {
+          ctx = buildServerContext(ctx, { sessionId: connectedTransport?.sessionId }, {
+            serverIdentity: scope.identity,
+            logger: getLogger(this._amplitude),
+          });
+        }
+        emitElicitationCompleted(
+          this._amplitude,
+          ctx,
+          outcome,
+          this.config.sanitizeErrorMessage,
+          this._privacy,
+        );
+      });
+    }
+
     const startSession = (connection: McpServerContext, resolved: McpServerContext): void => {
       // Resolve start and end under the same raw identity. The remaining request
       // signals stay local to initialize.
       scope.ctx = {
         ...resolved,
         client: connection.client,
+        clientCapabilities: connection.clientCapabilities,
         protocolVersion: connection.protocolVersion,
         authType: connection.authType,
         oauthScopes: undefined,
@@ -788,9 +815,10 @@ export class AmplitudeMCPAnalytics {
       // REQUEST, which is the only message carrying the client's `clientInfo`.
       // See `core/initialize-hook.ts` for why `oninitialized` cannot do this on
       // a per-request server.
-      initializeHooked ||= installInitializeHook(lowLevelServer, (clientInfo, protocolVersion, extra) => {
+      initializeHooked ||= installInitializeHook(lowLevelServer, (clientInfo, protocolVersion, extra, clientCapabilities) => {
         if (scope.ctx == null) return;
         recordHandshakeClient(scope.ctx, clientInfo);
+        scope.ctx.clientCapabilities = clientCapabilities;
         scope.ctx.protocolVersion = protocolVersion ?? scope.ctx.protocolVersion;
         // `[MCP] Session Initialized` marks "a client completed the handshake
         // with this server", which is meaningful on every transport — including

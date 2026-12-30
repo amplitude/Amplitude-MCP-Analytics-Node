@@ -20,6 +20,7 @@ Amplitude SDKs on the same project.
 | [`[MCP] Session Initialized`](#mcp-session-initialized) | The `initialize` handshake completes | any transport that handshakes (see below) | `autocapture.serverEvents` |
 | [`[MCP] Session Ended`](#mcp-session-ended) | A connection that outlived one request closes, after an initialized session | stdio, session-bearing Streamable HTTP | `autocapture.serverEvents` |
 | [`[MCP] Tools Listed`](#mcp-tools-listed) | A `tools/list` request is served | all | `autocapture.serverEvents` |
+| [`[MCP] Elicitation Completed`](#mcp-elicitation-completed) | An outgoing `elicitation/create` request settles | transports supporting server-to-client requests | `autocapture.serverEvents` |
 | [`[MCP] Tool Call Response`](#mcp-tool-call-response) | An instrumented tool call settles | all | `autocapture.toolCalls` |
 | [`[MCP] Tool Call Rejected`](#mcp-tool-call-rejected) | A `tools/call` request fails before any tool callback runs | all | `autocapture.toolCalls` |
 | [`[MCP] Feedback Submitted`](#mcp-feedback-submitted) | The opt-in `submit_feedback` tool is called | all | `registerFeedbackTool` (not autocapture) |
@@ -208,6 +209,16 @@ These properties are emitted on tool-scope events, including `[MCP] Tool Call
 Response` and custom events sent through `trackToolEvent`. They are separate
 from the transport correlation anchor: client identifiers never overwrite
 `[MCP] Session ID`, change `[MCP] Anchor Type`, or alter identity fallback.
+
+### Client capabilities
+
+`[MCP] Client Capabilities` is a sorted, deduplicated list of capability names.
+An enabled object or `true` flag adds its dot-separated path (for example,
+`elicitation.form` or `roots.listChanged`), up to three levels. The SDK skips
+`experimental` and does not record capability values. A per-request declaration
+in the MCP envelope or `_meta` takes precedence over the connection's
+`initialize` declaration. An explicitly empty declaration clears the inherited
+list; empty or unavailable lists are omitted.
 
 ### Client identity
 
@@ -400,6 +411,29 @@ call time (tools added or removed after `connect()` are reflected).
 | `[MCP] Error Type` | string | on failure | Error category — see [Error classification](#error-classification) |
 | `[MCP] Error Fingerprint` | string | when the classified error has a non-empty fingerprint | Stable error grouping key — see [Error classification](#error-classification) |
 | `[MCP] Error Message Normalized` | string | when the sanitized and content-redacted message is non-empty | Normalization of the redacted message — see [Error classification](#error-classification) |
+
+## `[MCP] Elicitation Completed`
+
+Emits once when an outgoing `elicitation/create` request succeeds or fails.
+It measures the request round trip, not any validation performed by the caller
+after the response. This covers the push request, not the stateless
+`InputRequiredResult` / retry flow.
+
+- **Toggle:** `autocapture.serverEvents`.
+- **Context:** the active instrumented tool context, if any; otherwise the
+  connection context. The usual [skip rule](#emission-guarantees) applies.
+- **Privacy:** the prompt, requested schema, URL, and response content are
+  never captured. Failures use a fixed error message rather than client error
+  text, which can echo elicitation data.
+
+| Property | Type | Present | Value |
+| -- | -- | -- | -- |
+| `[MCP] Elicitation Action` | string | when recognized on success | `accept`, `decline`, or `cancel` |
+| `[MCP] Elicitation Mode` | string | when specified on the wire | `form` or `url` |
+| `[MCP] Response Duration` | number (ms, integer) | always | Wall-clock duration of the request |
+| `[MCP] Is Error` | boolean | always | `true` when the request fails; declining or canceling is not an error |
+| `[MCP] Error Message`, `[MCP] Error Message Normalized` | string | on failure unless dropped by sanitization | Fixed error message and its normalized form |
+| `[MCP] Error Code`, `[MCP] Error Type`, `[MCP] Error Fingerprint` | string | on failure, code only when a numeric or recognized transport code is known | Error classification and grouping |
 
 ## `[MCP] Tool Call Response`
 
@@ -801,7 +835,8 @@ new MCPAnalyticsConfig({
 ```
 
 It applies to every event that carries the property — `[MCP] Tools Listed`,
-`[MCP] Tool Call Response`, and `[MCP] Tool Call Rejected` — so no code path can
+`[MCP] Tool Call Response`, `[MCP] Tool Call Rejected`, and
+`[MCP] Elicitation Completed` — so no code path can
 bypass it. The same function redacts `[MCP] Feedback Comment` when comment
 capture is on. `[MCP] Error Code`, `[MCP] Error Type`, and any available
 `[MCP] Error Fingerprint` are untouched, which keeps
@@ -809,7 +844,8 @@ failures segmentable with no message text in the event stream. `[MCP] Feedback
 Has Comment` stays set when the comment text is dropped, so the existence of a
 comment is still visible.
 
-The sanitizer runs first and sees the raw message. Built-in PII redaction
+The sanitizer runs first and sees the original message, except that elicitation
+failures supply a fixed message instead of forwarding client text. Built-in PII redaction
 (`redactPii`, on by default) then runs on whatever string it returns, so an
 email left in the rewritten message is still replaced. Custom patterns and the
 custom redaction function run next. Only then is the normalized property derived
@@ -886,14 +922,15 @@ where the data is rendered. See
 Every property the SDK can emit, and where it appears. *All* = the
 autocaptured events, `[MCP] Feedback Submitted`, and custom events emitted
 through `trackServerEvent` / `trackToolEvent`; *tool-scope* =
-`[MCP] Tool Call Response`, `[MCP] Feedback Submitted`, and `trackToolEvent`
-events.
+`[MCP] Tool Call Response`, `[MCP] Feedback Submitted`, tool-scoped
+`[MCP] Elicitation Completed`, and `trackToolEvent` events.
 
 | Property | Type | Appears on |
 | -- | -- | -- |
 | `[MCP] Anchor Type` | string | All |
 | `[MCP] Attempted Tool Name` | string | `Tool Call Rejected` |
 | `[MCP] Auth Type` | string | All (when configured) |
+| `[MCP] Client Capabilities` | string[] | All (when declared and non-empty) |
 | `[MCP] Client Family` | string | All |
 | `[MCP] Client Family Source` | string | All |
 | `[MCP] Client Name` | string | All |
@@ -901,12 +938,14 @@ events.
 | `[MCP] Client Surface` | string | All (when identified) |
 | `[MCP] Client Version` | string | All (when known) |
 | `[MCP] Conversation ID` | string | Tool-scope (when supplied) |
-| `[MCP] Error Code` | string | `Tools Listed`, `Tool Call Response` (failures), `Tool Call Rejected` — only when a specific code is known |
-| `[MCP] Error Fingerprint` | string | `Tools Listed`, `Tool Call Response`, thrown `Tool Call Rejected` — when a non-empty structured error fingerprint is available |
+| `[MCP] Elicitation Action` | string | `Elicitation Completed` (on a recognized response) |
+| `[MCP] Elicitation Mode` | string | `Elicitation Completed` (when specified on the wire) |
+| `[MCP] Error Code` | string | `Tools Listed`, `Tool Call Response`, `Tool Call Rejected`, `Elicitation Completed` (failures with a known code) |
+| `[MCP] Error Fingerprint` | string | `Tools Listed`, `Tool Call Response`, thrown `Tool Call Rejected`, `Elicitation Completed` (failures with a fingerprint) |
 | `[MCP] Error HTTP Status` | number | `Tool Call Response` (when the failure carried an HTTP status — the tool's, not the transport's) |
-| `[MCP] Error Message` | string | `Tools Listed`, `Tool Call Response` (failures), `Tool Call Rejected` |
+| `[MCP] Error Message` | string | `Tools Listed`, `Tool Call Response`, `Tool Call Rejected`, `Elicitation Completed` (failures) |
 | `[MCP] Error Message Normalized` | string | Same error events, when the capped message is non-empty; normalization of the capped message |
-| `[MCP] Error Type` | string | `Tools Listed`, `Tool Call Response` (failures), `Tool Call Rejected` |
+| `[MCP] Error Type` | string | `Tools Listed`, `Tool Call Response`, `Tool Call Rejected`, `Elicitation Completed` (failures) |
 | `[MCP] Episode Anchor Confidence` | string | Tool-scope |
 | `[MCP] Episode Anchor Type` | string | Tool-scope |
 | `[MCP] Feedback Comment` | string | `Feedback Submitted` (only when `captureComment` is on and the text survived redaction; capped at 500 characters) |
@@ -915,7 +954,7 @@ events.
 | `[MCP] Feedback Reason` | string | `Feedback Submitted` (when a known reason was sent) |
 | `[MCP] Feedback Solicited` | boolean | `Feedback Submitted` (when the agent sent a boolean) |
 | `[MCP] Feedback Tool Names` | string[] | `Feedback Submitted` (registered names only, capped at 8) |
-| `[MCP] Is Error` | boolean | `Tools Listed`, `Tool Call Response`, `Tool Call Rejected` |
+| `[MCP] Is Error` | boolean | `Tools Listed`, `Tool Call Response`, `Tool Call Rejected`, `Elicitation Completed` |
 | `[MCP] Param Count` | number | `Tool Call Response` (schema-taking handlers, shape capture enabled) |
 | `[MCP] Param Fingerprint` | string | `Tool Call Response` (schema-taking handlers, shape capture enabled) |
 | `[MCP] Param Keys` | string[] | `Tool Call Response` (schema-taking handlers, shape capture enabled) |
@@ -925,7 +964,7 @@ events.
 | `[MCP] Rationale` | string | Tool-scope (opt-in, via `setRationale`) |
 | `[MCP] Rejection Reason` | string | `Tool Call Rejected` |
 | `[MCP] Request Size` | number | `Tool Call Response` |
-| `[MCP] Response Duration` | number | `Tools Listed`, `Tool Call Response`, `Tool Call Rejected` |
+| `[MCP] Response Duration` | number | `Tools Listed`, `Tool Call Response`, `Tool Call Rejected`, `Elicitation Completed` |
 | `[MCP] Response HTTP Status` | number | `Tool Call Rejected` (Streamable HTTP); tool-scope when host-supplied via `ctx.request.responseHttpStatus` |
 | `[MCP] Response Size` | number | `Tools Listed`, `Tool Call Response`, `Tool Call Rejected` |
 | `[MCP] Run ID` | string | Tool-scope (when supplied as a run or job id) |
