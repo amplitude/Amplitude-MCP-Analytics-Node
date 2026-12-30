@@ -331,8 +331,8 @@ export class AmplitudeMCPAnalytics {
    *
    * Overrides any rationale supplied by the caller through the SDK-injected
    * argument. Use it to record rationale from your own tool argument,
-   * `_meta`, a header, or a derived value. Truncated to 1000 characters;
-   * last write wins.
+   * `_meta`, a header, or a derived value. Redacted and capped at 1000
+   * characters when emitted; last write wins.
    *
    * @example
    * ```typescript

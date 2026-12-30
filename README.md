@@ -407,8 +407,8 @@ new MCPAnalyticsConfig({
 The fallback is used only for the automatic tool-call event and does not
 change custom events emitted during the handler. If it returns an empty
 string, `null`, or `undefined`, or throws, no rationale is recorded. Rationale
-from any source is capped at 1,000 characters and passes through the SDK's
-configured text redaction before emission.
+from any source passes through the SDK's configured text redaction before
+being capped at 1,000 characters and emitted.
 
 ## Feedback
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { AmplitudeMCPAnalytics } from '../src/client.js';
+import { MCPAnalyticsConfig } from '../src/config.js';
 import {
   createServerContext,
   createToolContext,
@@ -12,11 +13,12 @@ import type { McpServerContext, McpToolContext, McpTransport } from '../src/cont
 import type { McpExtra } from '../src/core/mcp.js';
 import type { AmplitudeEvent } from '../src/types.js';
 
-function makeAnalytics() {
+function makeAnalytics(config?: MCPAnalyticsConfig) {
   const tracked: AmplitudeEvent[] = [];
   const amplitude = { track: (e: AmplitudeEvent) => void tracked.push(e), flush: () => undefined };
   const analytics = new AmplitudeMCPAnalytics({
     amplitude,
+    config,
     serverName: 'test-mcp',
     serverVersion: '9.9.9',
   });
@@ -84,12 +86,12 @@ describe('setRationale', () => {
     expect(ctx.request?.rationale).toBeUndefined();
   });
 
-  it('truncates to 1000 characters', () => {
+  it('keeps the full rationale on the context for redaction at emit time', () => {
     const ctx = mkToolCtx();
     runWithContext(ctx, () => {
       setRationale('x'.repeat(5000));
     });
-    expect(ctx.request?.rationale).toHaveLength(1000);
+    expect(ctx.request?.rationale).toHaveLength(5000);
   });
 
   it('last write wins when called more than once', () => {
@@ -124,6 +126,38 @@ describe('setRationale — via analytics.setRationale() inside instrumentTool', 
 
     const event = tracked.find((e) => e.event_type === '[MCP] Tool Call Response');
     expect(event?.event_properties?.['[MCP] Rationale']).toBe('verify chart before mutation');
+  });
+
+  it('redacts an email that crosses the emitted rationale length cap', async () => {
+    const { analytics, tracked } = makeAnalytics();
+    bind(analytics);
+    const prefix = `${'x'.repeat(991)} `;
+    const wrapped = analytics.instrumentTool(async (_extra: McpExtra) => {
+      analytics.setRationale(`${prefix}synthetic-user@example.com`);
+      return ok();
+    }, { name: 'search' });
+
+    await wrapped(legacyExtra);
+
+    const event = tracked.find((e) => e.event_type === '[MCP] Tool Call Response');
+    expect(event?.event_properties?.['[MCP] Rationale']).toBe(`${prefix}[email]`);
+  });
+
+  it('caps the emitted rationale even when redaction expands it', async () => {
+    const { analytics, tracked } = makeAnalytics(new MCPAnalyticsConfig({
+      customRedactionPatterns: [{ pattern: 'SYNTHETIC', replacement: '[filtered]' }],
+    }));
+    bind(analytics);
+    const prefix = `${'x'.repeat(989)} `;
+    const wrapped = analytics.instrumentTool(async (_extra: McpExtra) => {
+      analytics.setRationale(`${prefix}SYNTHETIC!`);
+      return ok();
+    }, { name: 'search' });
+
+    await wrapped(legacyExtra);
+
+    const event = tracked.find((e) => e.event_type === '[MCP] Tool Call Response');
+    expect(event?.event_properties?.['[MCP] Rationale']).toBe(`${prefix}[filtered]`);
   });
 
   it('is inherited by tool-scope custom events of the same invocation', async () => {

@@ -18,12 +18,6 @@ import type { McpServerContext, McpToolContext, SetIdentityInput } from './types
 const storage = new AsyncLocalStorage<McpServerContext>();
 
 /**
- * Upper bound on the stored rationale. Rationale is LLM-generated free text;
- * the cap keeps a runaway agent from bloating every event on the call.
- */
-const RATIONALE_MAX_LENGTH = 1000;
-
-/**
  * Run `fn` with `ctx` as the ambient context, including any async work awaited
  * within `fn`. Returns whatever `fn` returns. A tool-scope context is accepted
  * (it extends the server scope).
@@ -82,7 +76,7 @@ export function setIdentity(input: SetIdentityInput): void {
  * event of the same invocation. Overrides rationale supplied by the caller
  * through the SDK-injected argument.
  *
- * Truncated to 1000 characters. Last write wins if called more than once.
+ * Redacted and capped at 1000 characters when emitted. Last write wins if called more than once.
  * Non-string or empty values are ignored.
  *
  * @example
@@ -116,6 +110,6 @@ export function setContextRationale(ctx: McpToolContext, rationale: unknown): vo
 
   ctx.request = {
     ...ctx.request,
-    rationale: rationale.slice(0, RATIONALE_MAX_LENGTH),
+    rationale,
   };
 }
