@@ -45,6 +45,23 @@ describe('client capabilities', () => {
     expect(readClientCapabilities({})).toEqual([]);
   });
 
+  it('keeps only the first 64 sorted paths, each at most 100 UTF-16 code units', () => {
+    const expected = Array.from({ length: 70 }, (_, i) => `cap${String(i).padStart(2, '0')}`);
+    const declaration = Object.fromEntries(expected.slice().reverse().map((key) => [key, true]));
+    expect(readClientCapabilities(declaration)).toEqual(expected.slice(0, 64));
+
+    const top = 'a'.repeat(100);
+    const nested = 'x'.repeat(95);
+    const unicode = '😀'.repeat(50);
+    expect(readClientCapabilities({
+      [top]: true,
+      [top + 'a']: { child: true },
+      root: { [nested]: true, [nested + 'x']: true },
+      [unicode]: true,
+      [unicode + 'a']: true,
+    })).toEqual([top, 'root', `root.${nested}`, unicode]);
+  });
+
   it('uses the request declaration ahead of the connection, even when explicitly empty', () => {
     const ctx = createServerContext({ server: info, transport: 'stdio', clientCapabilities: ['roots'] });
     expect(buildServerContext(ctx, {}).clientCapabilities).toEqual(['roots']);

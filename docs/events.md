@@ -215,7 +215,9 @@ from the transport correlation anchor: client identifiers never overwrite
 `[MCP] Client Capabilities` is a sorted, deduplicated list of capability names.
 An enabled object or `true` flag adds its dot-separated path (for example,
 `elicitation.form` or `roots.listChanged`), up to three levels. The SDK skips
-`experimental` and does not record capability values. A per-request declaration
+`experimental` and does not record capability values. Paths longer than 100
+UTF-16 code units are skipped, and only the first 64 sorted paths are kept.
+A per-request declaration
 in the MCP envelope or `_meta` takes precedence over the connection's
 `initialize` declaration. An explicitly empty declaration clears the inherited
 list; empty or unavailable lists are omitted.

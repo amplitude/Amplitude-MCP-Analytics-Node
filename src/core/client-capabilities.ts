@@ -1,4 +1,6 @@
 const MAX_CAPABILITY_DEPTH = 3;
+const CLIENT_CAPABILITY_MAX_LENGTH = 100;
+const CLIENT_CAPABILITIES_MAX = 64;
 
 /** @internal */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -18,6 +20,7 @@ export function readClientCapabilities(value: unknown): string[] | undefined {
         const object = isPlainObject(child);
         if (child !== true && !object) continue;
         const name = prefix + key;
+        if (name.length > CLIENT_CAPABILITY_MAX_LENGTH) continue;
         names.add(name);
         if (object && depth < MAX_CAPABILITY_DEPTH) {
           walk(child, `${name}.`, depth + 1);
@@ -25,7 +28,7 @@ export function readClientCapabilities(value: unknown): string[] | undefined {
       }
     };
     walk(value, '', 1);
-    return [...names].sort();
+    return [...names].sort().slice(0, CLIENT_CAPABILITIES_MAX);
   } catch {
     return undefined;
   }
