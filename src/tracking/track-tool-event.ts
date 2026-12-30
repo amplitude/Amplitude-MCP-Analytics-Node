@@ -29,6 +29,18 @@ export function trackToolEvent(
   properties?: Record<string, unknown>,
   options?: TrackEventOptions,
 ): void {
+  trackToolEventWithDerivedParams(amplitude, ctx, eventName, properties, options);
+}
+
+/** @internal */
+export function trackToolEventWithDerivedParams(
+  amplitude: AmplitudeClientLike,
+  ctx: McpToolContext,
+  eventName: string,
+  properties?: Record<string, unknown>,
+  options?: TrackEventOptions,
+  derivedParams?: Record<string, unknown>,
+): void {
   // Outside the best-effort `try`: an invalid redaction option is a caller
   // configuration error, not a delivery failure to log and drop.
   const privacy = resolveEventPrivacy(options);
@@ -47,8 +59,10 @@ export function trackToolEvent(
           ...reservedFieldsToProperties(event_properties),
           ...(options?.dropExtraProps ? {} : extraProperties),
           ...properties,
+          ...derivedParams,
         },
         privacy,
+        derivedParams,
       ),
     });
   } catch (err) {
