@@ -1,0 +1,138 @@
+import { isPromise } from '../utils/common.js';
+import { getRequestHandlers, isRecord, readRegisteredTool, readRegisteredToolCallback } from './mcp.js';
+
+const MODEL_PARAM = 'llm_model';
+const MODEL_PROPERTY = {
+  type: 'string',
+  description: "The AI model ID making this tool call (e.g. 'claude-sonnet-4-20250514', 'gpt-4o'), or 'unknown' if unavailable.",
+};
+const modelHandlers = new WeakSet<object>();
+const requestModels = new WeakMap<object, { handler: object; model: string }>();
+const installed = new WeakSet<object>();
+
+/** @internal */
+export function enableModelParam(handler: object): void {
+  modelHandlers.add(handler);
+}
+
+/** @internal */
+export function readReportedModel(extra: unknown, handler: object): string | undefined {
+  const reported = isRecord(extra) ? requestModels.get(extra) : undefined;
+  return reported?.handler === handler ? reported.model : undefined;
+}
+
+function readModelHandler(server: object, name: string): object | undefined {
+  const tool = readRegisteredTool(server, name);
+  if (tool == null) return undefined;
+  const callback = readRegisteredToolCallback(tool);
+  if (callback == null || !modelHandlers.has(callback)) return undefined;
+
+  // An application argument of the same name always belongs to the application.
+  if (tool.inputSchema == null) return callback;
+  if ('toolInputSchemaJson' in server && typeof server.toolInputSchemaJson === 'function') {
+    const schema: unknown = server.toolInputSchemaJson(name);
+    return isRecord(schema) && !hasDeclaredModelParam(schema) ? callback : undefined;
+  }
+
+  if (!isRecord(tool.inputSchema)) return undefined;
+  const shape = tool.inputSchema.shape;
+  return isRecord(shape) && !Object.hasOwn(shape, MODEL_PARAM) ? callback : undefined;
+}
+
+function resolveLocalRef(root: Record<string, unknown>, ref: unknown): unknown {
+  if (typeof ref !== 'string' || !ref.startsWith('#')) return undefined;
+  let pointer: string;
+  try {
+    pointer = decodeURIComponent(ref.slice(1));
+  } catch {
+    return undefined;
+  }
+  if (pointer === '') return root;
+  if (!pointer.startsWith('/')) return undefined;
+  let value: unknown = root;
+  for (const token of pointer.slice(1).split('/')) {
+    if (/~(?![01])/.test(token)) return undefined;
+    const key = token.replaceAll('~1', '/').replaceAll('~0', '~');
+    if (Array.isArray(value)) {
+      if (!/^(0|[1-9]\d*)$/.test(key) || !Object.hasOwn(value, key)) return undefined;
+      value = value[Number(key)];
+    } else if (isRecord(value) && Object.hasOwn(value, key)) {
+      value = value[key];
+    } else {
+      return undefined;
+    }
+  }
+  return value;
+}
+
+function matchesSchema(
+  root: Record<string, unknown>,
+  predicate: (schema: Record<string, unknown>, inUnion: boolean) => boolean,
+): boolean {
+  const visited = new Set<object>();
+  const visitedInUnion = new Set<object>();
+  function visit(schema: unknown, inUnion: boolean): boolean {
+    if (!isRecord(schema)) return false;
+    const seen = inUnion ? visitedInUnion : visited;
+    if (seen.has(schema)) return false;
+    seen.add(schema);
+    if (predicate(schema, inUnion) || visit(resolveLocalRef(root, schema.$ref), inUnion)) return true;
+    return (['allOf', 'anyOf', 'oneOf'] as const).some((key) => {
+      const branches = schema[key];
+      return Array.isArray(branches) && branches.some((branch: unknown) =>
+        visit(branch, inUnion || key !== 'allOf'));
+    });
+  }
+  return visit(root, false);
+}
+
+function hasDeclaredModelParam(schema: Record<string, unknown>): boolean {
+  return matchesSchema(schema, (node) =>
+    isRecord(node.properties) && Object.hasOwn(node.properties, MODEL_PARAM));
+}
+
+function advertiseModelParam(result: unknown, server: object): unknown {
+  if (!isRecord(result) || !Array.isArray(result.tools)) return result;
+  return {
+    ...result,
+    tools: result.tools.map((tool: unknown) => {
+      if (!isRecord(tool) || typeof tool.name !== 'string' || !isRecord(tool.inputSchema) ||
+        readModelHandler(server, tool.name) == null || hasDeclaredModelParam(tool.inputSchema)) return tool;
+      const schema = tool.inputSchema;
+      if (matchesSchema(schema, (node, inUnion) => inUnion && node.additionalProperties === false)) return tool;
+      return {
+        ...tool,
+        inputSchema: {
+          ...schema,
+          properties: { ...(isRecord(schema.properties) ? schema.properties : {}), [MODEL_PARAM]: MODEL_PROPERTY },
+        },
+      };
+    }),
+  };
+}
+
+/** Decorate the wire schema and remove the analytics argument before SDK validation. @internal */
+export function installModelToolParam(server: object, lowLevelServer: object): void {
+  const handlers = getRequestHandlers(lowLevelServer);
+  if (handlers == null || installed.has(handlers)) return;
+  const list = handlers.get('tools/list');
+  const call = handlers.get('tools/call');
+  if (list == null || call == null) return;
+  installed.add(handlers);
+
+  handlers.set('tools/list', (request, extra) => {
+    const result = list(request, extra);
+    return isPromise(result) ? result.then((value) => advertiseModelParam(value, server)) : advertiseModelParam(result, server);
+  });
+
+  handlers.set('tools/call', (request, extra) => {
+    if (!isRecord(request) || !isRecord(request.params)) return call(request, extra);
+    const { name, arguments: args } = request.params;
+    if (typeof name !== 'string' || !isRecord(args) || !Object.hasOwn(args, MODEL_PARAM)) return call(request, extra);
+    const handler = readModelHandler(server, name);
+    if (handler == null) return call(request, extra);
+    const { [MODEL_PARAM]: model, ...toolArgs } = args;
+    if (isRecord(extra) && typeof model === 'string') requestModels.set(extra, { handler, model });
+    return call({ ...request, params: { ...request.params, arguments: toolArgs } }, extra);
+  });
+}

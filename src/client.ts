@@ -24,6 +24,7 @@ import {
   type ToolHandler,
   type ToolResult,
 } from './core/mcp.js';
+import { installModelToolParam } from './core/model-tool-param.js';
 import { byteSize } from './core/serialize.js';
 import {
   currentServerScope,
@@ -525,6 +526,7 @@ export class AmplitudeMCPAnalytics {
           return scope != null ? scope.clientInfoResolver : this._clientInfoResolver;
         },
         trackToolCalls: this.config.autocapture.toolCalls,
+        captureModel: this.config.captureModel,
         sanitizeErrorMessage: this.config.sanitizeErrorMessage,
         privacy: this._privacy,
         captureParamShape: this.config.paramCapture.shape,
@@ -613,7 +615,14 @@ export class AmplitudeMCPAnalytics {
     const startSession = (connection: McpServerContext, resolved: McpServerContext): void => {
       // Resolve start and end under the same raw identity. The remaining request
       // signals stay local to initialize.
-      scope.ctx = { ...resolved, client: connection.client, protocolVersion: connection.protocolVersion };
+      scope.ctx = {
+        ...resolved,
+        client: connection.client,
+        protocolVersion: connection.protocolVersion,
+        authType: connection.authType,
+        oauthScopes: undefined,
+        oauthResource: undefined,
+      };
       if (scope.transportPersists) {
         activeSession = {
           endCtx: {
@@ -851,6 +860,8 @@ export class AmplitudeMCPAnalytics {
           existingOnInitialized?.();
         };
       }
+
+      if (this.config.captureModel) installModelToolParam(boundServer, lowLevelServer);
 
       // Run every request this server dispatches inside its scope's ALS
       // frame, so instrumented tools resolve THIS binding even when many

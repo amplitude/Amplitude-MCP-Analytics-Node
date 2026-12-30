@@ -301,6 +301,8 @@ Every event — the four default events *and* custom events emitted through
 | `[MCP] Client Surface` | string | when identified | `cli`, `desktop`, or `vscode` |
 | `[MCP] Client Family Source` | string | always | `client-name`, `user-agent`, or `none` |
 | `[MCP] OAuth Client ID` | string | when authenticated | OAuth `client_id` from `extra.authInfo.clientId`, or supplied by a `resolveClientInfo` callback for hosts whose auth does not populate `authInfo`. Never inherited from the connection, so it always describes the request it rides on. Identifies a client *registration*, not a product — see [Client identity](#client-identity) |
+| `[MCP] OAuth Scopes` | string[] | when non-empty | Sorted, deduplicated non-blank scopes from the request's `authInfo.scopes` (array or space-delimited string) |
+| `[MCP] OAuth Resource` | string | when non-empty | Request's `authInfo.resource`, trimmed; URLs omit username, password, query, and fragment |
 | `[MCP] User Agent` | string | when available | Raw HTTP `User-Agent` or a value supplied by the host. Omitted when unavailable |
 | `[MCP] Server Name` | string | always | `serverName` from the client options |
 | `[MCP] Server Version` | string | when set | `serverVersion` from the client options (always set when instrumented through `instrumentServer`) |
@@ -308,7 +310,10 @@ Every event — the four default events *and* custom events emitted through
 | `[MCP] Transport` | string | always | `stdio` or `streamable-http`, auto-detected from the transport passed to `connect()` |
 | `[MCP] Anchor Type` | string | always | `session-id`, `trace`, `process`, or `anonymous` — see [Correlation anchor](#correlation-anchor) |
 | `[MCP] Protocol Version` | string | when known | `MCP-Protocol-Version` HTTP header, then namespaced request metadata, then compatibility `_meta.protocolVersion`, then the negotiated version from a successful initialize on this connection. An explicit host version is used when no other source is available |
-| `[MCP] Auth Type` | string | when configured | The `authType` passed to `instrumentServer` (e.g. `oauth`); values are server-specific |
+| `[MCP] Auth Type` | string | when configured or inferred | Explicit `instrumentServer({ authType })` wins. Otherwise, `authInfo` with a client ID, scopes, or resource implies `oauth`; `authInfo` without those fields implies `bearer`. Without `authInfo`, the SDK checks the Authorization scheme (`bearer` or `basic`), then whether the `x-api-key` header is present (`api-key`) |
+
+Inferred auth type and OAuth properties are request-local. The SDK does not
+collect raw tokens, Authorization credentials, or API key values for telemetry.
 
 On top of these, any **`extra`** enrichment bags in scope ride along as
 event properties: the server-scope bag (`extra` in `instrumentServer` options)
@@ -422,6 +427,8 @@ The default tool-execution event — one per call of a handler wrapped with
 | `[MCP] Tool Owner` | string | when set | `owner` from the tool metadata |
 | `[MCP] Tool Tags` | string[] | when set, non-empty | `tags` from the tool metadata |
 | `[MCP] Tool Category` | string | when set, non-empty | `category` from the tool metadata |
+| `[MCP] Model Name` | string | when available | Model ID from client metadata or the optional self-reported tool argument |
+| `[MCP] Model Source` | string | when a model was captured | `client-metadata` or `self-reported` |
 | `[MCP] Conversation ID` | string | when supplied in request `_meta` | Host conversation/thread identifier |
 | `[MCP] Run ID` | string | when supplied in request `_meta` | Agent run or batch job identifier |
 | `[MCP] Turn ID` | string | when supplied in request `_meta` | Turn identifier or normalized turn number |
@@ -485,6 +492,22 @@ handler may enrich `ctx.tool.extra` mid-call and the values land on this event.
   }
 }
 ```
+
+### Model attribution
+
+The SDK uses the first non-blank `.model` string in the request's
+`io.modelcontextprotocol/aiInvocation` envelope (MCP v2), the same key in
+`_meta`, or `_meta['x-codex-turn-metadata']`. If none supplies a model,
+instrumented tools can use the optional `llm_model` argument. Blank values
+and `unknown` (case-insensitive) are ignored for self-reporting. Model attribution
+is never reused on later requests, and self-reported values are unverified.
+
+The SDK does not replace an existing application-defined `llm_model` parameter.
+Its own `llm_model` argument is removed before validation and invocation, so it
+does not contribute to `[MCP] Request Size` or parameter capture.
+Set `captureModel: false` in `MCPAnalyticsConfig` before submitting to the
+ChatGPT or Claude app directory. That removes the synthetic argument but does
+not disable passive metadata.
 
 ### Parameter capture
 

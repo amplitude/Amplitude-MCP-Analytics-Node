@@ -9,6 +9,7 @@ import type {
   McpClientInfo,
   McpEpisodeAnchorConfidence,
   McpEpisodeAnchorType,
+  McpToolContext,
   McpTransport,
 } from '../context/types.js';
 
@@ -29,6 +30,8 @@ export interface DefaultServerFields {
   clientVersion?: string;
   /** OAuth `client_id` from `extra.authInfo`; absent when unauthenticated. */
   oauthClientId?: string;
+  oauthScopes?: string[];
+  oauthResource?: string;
   serverVersion?: string;
   serverType?: string;
   protocolVersion?: string;
@@ -38,6 +41,8 @@ export interface DefaultServerFields {
 /** Reserved tool-scope fields — extends the server-scope set. */
 export interface DefaultToolFields extends DefaultServerFields {
   toolName: string;
+  modelName?: string;
+  modelSource?: McpToolContext['modelSource'];
   toolOwner?: string;
   toolTags?: string[];
   toolCategory?: string;
