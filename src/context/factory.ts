@@ -32,6 +32,7 @@ export function createServerContext(input: CreateServerContextInput): McpServerC
     protocolVersion: input.protocolVersion,
     correlation: input.correlation,
     client: input.client,
+    clientCapabilities: input.clientCapabilities,
     server: input.server,
     authType: input.authType,
     oauthScopes: input.oauthScopes,

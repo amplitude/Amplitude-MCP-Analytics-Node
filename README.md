@@ -150,12 +150,16 @@ Once a server is bound and its tools wrapped, the SDK emits these automatically:
 | `[MCP] Session Initialized` | The `initialize` handshake (every transport) | client/server identity, `[MCP] Transport`, `[MCP] Auth Type` |
 | `[MCP] Session Ended` | Close of a connection that outlived one request (stdio + legacy Streamable HTTP) | `[MCP] Session Duration` |
 | `[MCP] Tools Listed` | A `tools/list` request | `[MCP] Tool Count`, `[MCP] Tool Names` (capped), `[MCP] Response Duration`, `[MCP] Response Size`; on failure, error properties including `[MCP] Error Message Normalized` |
+| `[MCP] Elicitation Completed` | A server-to-client `elicitation/create` request settles | Action (`accept`, `decline`, `cancel`), mode (`form`, `url`), duration, and error status; never the prompt, requested schema, or response content |
 | `[MCP] Tool Call Response` | Every instrumented tool call | `[MCP] Is Error`, `[MCP] Error Message`/`[MCP] Error Message Normalized`/`[MCP] Error Code`/`[MCP] Error Type`/`[MCP] Error Fingerprint`/`[MCP] Error HTTP Status`, `[MCP] Response Duration`, `[MCP] Request Size`, `[MCP] Response Size`, client-supplied conversation/run/turn correlation, content-free `[MCP] Param *` shape metadata, `[MCP] Rationale` (opt-in, see below) |
 | `[MCP] Tool Call Rejected` | A `tools/call` request that fails before any tool callback runs (unknown/disabled tool, input-schema validation) | `[MCP] Attempted Tool Name` (unvalidated input — kept off `[MCP] Tool Name`), `[MCP] Rejection Reason` (`unknown_tool`/`disabled_tool`/`schema_validation`/`unrecognized`), `[MCP] Error Message`, `[MCP] Error Message Normalized`, `[MCP] Response Duration`, `[MCP] Response Size`, `[MCP] Response HTTP Status` |
 | `[MCP] Feedback Submitted` | A call to the opt-in `submit_feedback` tool (see below) | `[MCP] Feedback Helpful`, `[MCP] Feedback Reason`, `[MCP] Feedback Solicited`, `[MCP] Feedback Tool Names`, `[MCP] Feedback Has Comment`. Not gated by `autocapture` |
 
 All event names and properties are prefixed `[MCP] ` so they never collide with
 same-named events/properties from other Amplitude SDKs on the same project.
+When a client declares capabilities, `[MCP] Client Capabilities` lists their
+names and sub-capabilities (for example, `elicitation.form`). Per-request
+declarations override those from the `initialize` handshake.
 
 This table is a summary. The full reference — every property and when it's
 present, identity resolution, transport nuances, and the error taxonomy —
@@ -566,7 +570,7 @@ toggles each family. `toolCalls` covers both `[MCP] Tool Call Response` and
 (`[MCP] Tools Listed`) — e.g. servers built per HTTP request typically want
 `{ sessionLifecycle: false, toolsListed: true }`, since their transports close
 at the end of every request rather than at session end. Custom events (below)
-are unaffected.
+are unaffected. `[MCP] Elicitation Completed` uses `serverEvents` directly.
 
 ### Redacting error messages
 
