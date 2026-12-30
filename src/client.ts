@@ -638,7 +638,7 @@ export class AmplitudeMCPAnalytics {
       });
     }
 
-    const startSession = (connection: McpServerContext, resolved: McpServerContext): void => {
+    const recordSessionContext = (connection: McpServerContext, resolved: McpServerContext): void => {
       // Resolve start and end under the same raw identity. The remaining request
       // signals stay local to initialize.
       scope.ctx = {
@@ -650,6 +650,8 @@ export class AmplitudeMCPAnalytics {
         oauthScopes: undefined,
         oauthResource: undefined,
       };
+      this._serverCtx = scope.ctx;
+      if (!this.config.autocapture.sessionLifecycle) return;
       if (scope.transportPersists) {
         activeSession = {
           endCtx: {
@@ -659,7 +661,6 @@ export class AmplitudeMCPAnalytics {
           startMs: performance.now(),
         };
       }
-      this._serverCtx = scope.ctx;
       emitSessionInitialized(this._amplitude, resolved, this._privacy);
     };
 
@@ -838,7 +839,7 @@ export class AmplitudeMCPAnalytics {
           scope.ctx.transport === 'stdio' ||
           (typeof transportSessionId === 'string' && transportSessionId.length > 0);
 
-        if (!this.config.autocapture.sessionLifecycle) return;
+        if (!this.config.autocapture.sessionLifecycle && !this.config.autocapture.serverEvents) return;
         const resolved = buildServerContext(
           scope.ctx,
           { ...extra, sessionId: transportSessionId },
@@ -849,7 +850,7 @@ export class AmplitudeMCPAnalytics {
             logger: getLogger(this._amplitude),
           },
         );
-        startSession(scope.ctx, resolved);
+        recordSessionContext(scope.ctx, resolved);
       });
 
       // `oninitialized` fires on the `notifications/initialized` notification,
@@ -870,7 +871,7 @@ export class AmplitudeMCPAnalytics {
               scope.ctx.transport === 'stdio' ||
               (typeof sessionId === 'string' && sessionId.length > 0);
 
-            if (this.config.autocapture.sessionLifecycle) {
+            if (this.config.autocapture.sessionLifecycle || this.config.autocapture.serverEvents) {
               const resolved = buildServerContext(
                 scope.ctx,
                 { sessionId },
@@ -881,7 +882,7 @@ export class AmplitudeMCPAnalytics {
                   logger: getLogger(this._amplitude),
                 },
               );
-              startSession(scope.ctx, resolved);
+              recordSessionContext(scope.ctx, resolved);
             }
           }
 

@@ -11,6 +11,7 @@ import { createServerContext, setIdentity } from '../src/context/index.js';
 import { buildServerContext } from '../src/core/build-context.js';
 import { readClientCapabilities } from '../src/core/client-capabilities.js';
 import { installElicitationHook } from '../src/core/elicitation-hook.js';
+import type { IdentityResolver } from '../src/context/types.js';
 import type { AmplitudeEvent } from '../src/types.js';
 
 const CAPABILITIES = '[MCP] Client Capabilities';
@@ -77,7 +78,10 @@ describe('client capabilities', () => {
   });
 });
 
-async function connected(autocapture: { serverEvents?: boolean; sessionLifecycle?: boolean } = {}) {
+async function connected(
+  autocapture: { serverEvents?: boolean; sessionLifecycle?: boolean } = {},
+  resolveIdentity?: IdentityResolver,
+) {
   const events: AmplitudeEvent[] = [];
   const analytics = new AmplitudeMCPAnalytics({
     amplitude: { track: (event) => events.push(event), flush: () => undefined },
@@ -91,7 +95,7 @@ async function connected(autocapture: { serverEvents?: boolean; sessionLifecycle
     await server.server.elicitInput(form);
     return { content: [] };
   }, { name: 'collect' }));
-  analytics.instrumentServer(server, { userId: 'server-user' });
+  analytics.instrumentServer(server, { userId: 'server-user', resolveIdentity });
   const client = new Client(info, {
     capabilities: { elicitation: { form: {}, url: {} }, roots: { listChanged: true } },
   });
@@ -197,6 +201,21 @@ describe('elicitation (real v1 client and server)', () => {
     } finally {
       await client.close();
     }
+  });
+
+  it('uses the resolved server user with session lifecycle disabled', async () => {
+    const { client, server, events } = await connected(
+      { serverEvents: true, sessionLifecycle: false },
+      () => ({ userId: 'resolved-user' }),
+    );
+    client.setRequestHandler(ElicitRequestSchema, async () => ({ action: 'cancel' }));
+    try {
+      await server.server.elicitInput(form);
+    } finally {
+      await client.close();
+    }
+    expect(events.map(({ event_type, user_id }) => [event_type, user_id]))
+      .toEqual([[COMPLETED, 'resolved-user']]);
   });
 });
 
