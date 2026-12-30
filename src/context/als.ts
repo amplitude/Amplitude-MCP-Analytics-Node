@@ -18,12 +18,6 @@ import type { McpServerContext, McpToolContext, SetIdentityInput } from './types
 const storage = new AsyncLocalStorage<McpServerContext>();
 
 /**
- * Upper bound on the stored rationale. Rationale is LLM-generated free text;
- * the cap keeps a runaway agent from bloating every event on the call.
- */
-const RATIONALE_MAX_LENGTH = 1000;
-
-/**
  * Run `fn` with `ctx` as the ambient context, including any async work awaited
  * within `fn`. Returns whatever `fn` returns. A tool-scope context is accepted
  * (it extends the server scope).
@@ -79,12 +73,10 @@ export function setIdentity(input: SetIdentityInput): void {
  *
  * The value is emitted as the reserved `[MCP] Rationale` property on the
  * default `[MCP] Tool Call Response` event and on every tool-scope custom
- * event of the same invocation. The SDK never reads rationale out of tool
- * inputs itself — where it lives (a tool argument, `_meta`, a header, a
- * derived value) is the host's convention, and rationale is content-bearing
- * free text, so emitting it is an explicit host opt-in.
+ * event of the same invocation. Overrides rationale supplied by the caller
+ * through the SDK-injected argument.
  *
- * Truncated to 1000 characters. Last write wins if called more than once.
+ * Redacted and capped at 1000 characters when emitted. Last write wins if called more than once.
  * Non-string or empty values are ignored.
  *
  * @example
@@ -109,11 +101,15 @@ export function setRationale(rationale: string): void {
     );
   }
 
+  setContextRationale(ctx as McpToolContext, rationale);
+}
+
+/** @internal */
+export function setContextRationale(ctx: McpToolContext, rationale: unknown): void {
   if (typeof rationale !== 'string' || rationale.length === 0) return;
 
-  const toolCtx = ctx as McpToolContext;
-  toolCtx.request = {
-    ...toolCtx.request,
-    rationale: rationale.slice(0, RATIONALE_MAX_LENGTH),
+  ctx.request = {
+    ...ctx.request,
+    rationale,
   };
 }

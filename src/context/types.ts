@@ -257,10 +257,9 @@ export interface McpRequestInfo {
   method?: McpRequestMethod;
   sizeBytes?: number;
   /**
-   * Host-supplied rationale for this invocation ("why the agent called this
-   * tool") — set via {@link setRationale}, never sniffed from tool inputs by
-   * the SDK. Emitted as the reserved `[MCP] Rationale` property on every
-   * tool-scope event lowered from this ctx.
+   * Rationale for this invocation ("why the agent called this tool").
+   * Emitted as the reserved `[MCP] Rationale` property on tool-scope events
+   * lowered from this ctx after the value is set.
    */
   rationale?: string;
   /**

@@ -17,6 +17,7 @@ import type { TrackEventOptions } from './types.js';
 
 /** Built-in PII patterns, used when a caller does not pass a policy. */
 const DEFAULT_PRIVACY = new PrivacyConfig({ redactPii: true });
+const RATIONALE_MAX_LENGTH = 1000;
 
 /**
  * Policy for one emit. A client-supplied {@link PrivacyConfig} wins. Otherwise
@@ -70,6 +71,8 @@ export function redactFreeformProperties(
       out[key] = comment;
     } else if (key === EVENT_PROPERTY_KEYS.errorMessage && typeof redacted === 'string') {
       out[key] = redacted.slice(0, ERROR_MESSAGE_MAX);
+    } else if (key === EVENT_PROPERTY_KEYS.rationale && typeof redacted === 'string') {
+      out[key] = redacted.slice(0, RATIONALE_MAX_LENGTH);
     } else {
       out[key] = redacted;
     }
