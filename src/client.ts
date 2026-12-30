@@ -614,12 +614,13 @@ export class AmplitudeMCPAnalytics {
     let initializeHooked = false;
     let lifecycleHooksInstalled = false;
     let activeSession: { endCtx: McpServerContext; startMs: number } | undefined;
+    let elicitationHandshakeCtx: McpServerContext | undefined;
 
     if (this.config.autocapture.serverEvents) {
       installElicitationHook(lowLevelServer, (outcome) => {
         const current = getCurrentContext();
         if (scope.ctx == null) return;
-        let ctx = scope.ctx;
+        let ctx = elicitationHandshakeCtx ?? scope.ctx;
         if (current != null && 'tool' in current) {
           ctx = current;
         } else if (ctx.identity.resolvedFrom === 'anonymous') {
@@ -641,7 +642,7 @@ export class AmplitudeMCPAnalytics {
     const recordSessionContext = (connection: McpServerContext, resolved: McpServerContext): void => {
       // Resolve start and end under the same raw identity. The remaining request
       // signals stay local to initialize.
-      scope.ctx = {
+      const sessionCtx = {
         ...resolved,
         client: connection.client,
         clientCapabilities: connection.clientCapabilities,
@@ -650,8 +651,12 @@ export class AmplitudeMCPAnalytics {
         oauthScopes: undefined,
         oauthResource: undefined,
       };
-      this._serverCtx = scope.ctx;
-      if (!this.config.autocapture.sessionLifecycle) return;
+      if (!this.config.autocapture.sessionLifecycle) {
+        elicitationHandshakeCtx = sessionCtx;
+        return;
+      }
+      scope.ctx = sessionCtx;
+      this._serverCtx = sessionCtx;
       if (scope.transportPersists) {
         activeSession = {
           endCtx: {
@@ -666,6 +671,7 @@ export class AmplitudeMCPAnalytics {
 
     connectTarget.connect = (transport: object): Promise<void> => {
       connectedTransport = transport;
+      elicitationHandshakeCtx = undefined;
       scope.ctx = createServerContext({
         server: { name: this.serverName, version: this.serverVersion },
         transport: resolveTransport(transport),

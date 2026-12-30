@@ -81,6 +81,7 @@ describe('client capabilities', () => {
 async function connected(
   autocapture: { serverEvents?: boolean; sessionLifecycle?: boolean } = {},
   resolveIdentity?: IdentityResolver,
+  setToolIdentity = true,
 ) {
   const events: AmplitudeEvent[] = [];
   const analytics = new AmplitudeMCPAnalytics({
@@ -91,10 +92,12 @@ async function connected(
   });
   const server = new McpServer(info);
   server.registerTool('collect', { description: 'collect' }, analytics.instrumentTool(async () => {
-    setIdentity({ userId: 'tool-user', tenant: { groupType: 'org_id', groupValue: 'tool-org' } });
+    if (setToolIdentity) {
+      setIdentity({ userId: 'tool-user', tenant: { groupType: 'org_id', groupValue: 'tool-org' } });
+    }
     await server.server.elicitInput(form);
     return { content: [] };
-  }, { name: 'collect' }));
+  }, { name: 'collect' }, { resolveIdentity }));
   analytics.instrumentServer(server, { userId: 'server-user', resolveIdentity });
   const client = new Client(info, {
     capabilities: { elicitation: { form: {}, url: {} }, roots: { listChanged: true } },
@@ -216,6 +219,32 @@ describe('elicitation (real v1 client and server)', () => {
     }
     expect(events.map(({ event_type, user_id }) => [event_type, user_id]))
       .toEqual([[COMPLETED, 'resolved-user']]);
+  });
+
+  it('does not inherit the elicitation handshake tenant on later tool calls', async () => {
+    const resolveIdentity = vi.fn()
+      .mockReturnValueOnce({
+        userId: 'handshake-user',
+        tenant: { groupType: 'org_id', groupValue: 'handshake-org' },
+      })
+      .mockReturnValue({ userId: 'request-user' });
+    const { client, server, events } = await connected(
+      { serverEvents: true, sessionLifecycle: false },
+      resolveIdentity,
+      false,
+    );
+    client.setRequestHandler(ElicitRequestSchema, async () => ({ action: 'cancel' }));
+    try {
+      await server.server.elicitInput(form);
+      await client.callTool({ name: 'collect' });
+    } finally {
+      await client.close();
+    }
+    const completed = events.filter((event) => event.event_type === COMPLETED);
+    expect(completed[0]).toMatchObject({ user_id: 'handshake-user', groups: { org_id: 'handshake-org' } });
+    const response = events.find((event) => event.event_type === '[MCP] Tool Call Response');
+    expect(response?.user_id).toBe('request-user');
+    expect(response?.groups).toBeUndefined();
   });
 });
 
