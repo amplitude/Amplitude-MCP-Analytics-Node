@@ -109,6 +109,7 @@ describe('handshake client info (real MCP SDK)', () => {
     expect(inits).toHaveLength(1);
     expect(inits[0]?.event_properties?.['[MCP] Client Name']).toBe('cursor');
     expect(inits[0]?.event_properties?.['[MCP] Client Version']).toBe('1.2.3');
+    expect(inits[0]?.event_properties).not.toHaveProperty('[MCP] Client Capabilities');
 
     // Instance A is discarded, as a per-request host does.
     await serverA.close();

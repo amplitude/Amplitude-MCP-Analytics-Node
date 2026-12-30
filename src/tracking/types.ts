@@ -28,6 +28,7 @@ export interface DefaultServerFields {
   transport: McpTransport;
   anchorType: AnchorType;
   clientVersion?: string;
+  clientCapabilities?: string[];
   /** OAuth `client_id` from `extra.authInfo`; absent when unauthenticated. */
   oauthClientId?: string;
   oauthScopes?: string[];

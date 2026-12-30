@@ -175,6 +175,8 @@ export interface McpServerContext {
   /** Per-request client correlation read from MCP `_meta`, when available. */
   correlation?: McpCorrelation;
   client?: McpClientInfo;
+  /** Client-declared capability names, including dot-separated sub-capabilities. */
+  clientCapabilities?: string[];
   server: McpServerInfo;
   /** How the subject authenticated; values are server-specific (e.g. `"OAuth"`). */
   authType?: string;

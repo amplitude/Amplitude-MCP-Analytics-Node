@@ -36,6 +36,7 @@ export function ctxToAmplitudeFields(ctx: McpServerContext): AmplitudeFields<Def
 
   const version = clientString(client?.version);
   if (version != null) eventFields.clientVersion = version;
+  if (ctx.clientCapabilities?.length) eventFields.clientCapabilities = ctx.clientCapabilities;
   const userAgent = clientString(client?.userAgent);
   if (userAgent != null) eventFields.userAgent = userAgent;
   const oauthClientId = clientString(client?.oauthClientId);
