@@ -24,15 +24,16 @@
  * MCP SDK still surfaces them to the client; the best-effort guarantee applies 
  * only to event emission, not to the handler's return value.
  */
-import { DEFAULT_PARAM_NEVER_KEYS, type ErrorMessageSanitizer } from '../config.js';
+import { DEFAULT_PARAM_NEVER_KEYS, type ErrorMessageSanitizer, type RationaleFallback } from '../config.js';
 import type { PrivacyConfig } from '../core/privacy.js';
-import { runWithContext } from '../context/als.js';
+import { runWithContext, setContextRationale } from '../context/als.js';
 import type { ClientInfoResolver, IdentityResolver, McpServerContext, McpToolContext, McpToolMeta } from '../context/types.js';
 import { buildToolContext } from '../core/build-context.js';
 import type { ServerIdentity } from '../core/identity.js';
 import { byteSize } from '../core/serialize.js';
 import type { ToolHandler, ToolResult } from '../core/mcp.js';
 import { enableModelParam, readReportedModel } from '../core/model-tool-param.js';
+import { enableRationaleParam, readReportedRationale } from '../core/rationale-tool-param.js';
 import { markToolCallDispatched } from '../core/tool-call-hook.js';
 import { buildToolError, classifyError, errorMessageFromResult, isErrorResult } from '../errors.js';
 import type { AmplitudeClientLike } from '../types.js';
@@ -81,6 +82,8 @@ export interface InstrumentToolDependencies {
    */
   trackToolCalls: boolean;
   captureModel?: boolean;
+  rationale?: boolean;
+  rationaleFallback?: RationaleFallback;
   /** Rewrites/drops `[MCP] Error Message`, from `config.sanitizeErrorMessage`. */
   sanitizeErrorMessage?: ErrorMessageSanitizer;
   /** Redaction policy applied to free-form event content at emit time. */
@@ -156,6 +159,8 @@ export function instrumentTool<Args extends unknown[], R extends ToolResult>(
       logger: deps.logger,
     }, deps.captureModel ? readReportedModel(extra, wrapped) : undefined);
 
+    if (deps.rationale) setContextRationale(ctx, readReportedRationale(extra, wrapped));
+
     let result: R;
     try {
       result = runWithContext(ctx, () => handler(...callArgs));
@@ -169,6 +174,7 @@ export function instrumentTool<Args extends unknown[], R extends ToolResult>(
         durationMs: performance.now() - startMs,
         callArgs,
         track: trackToolCalls,
+        rationaleFallback: deps.rationaleFallback,
         sanitize: deps.sanitizeErrorMessage,
         privacy: deps.privacy,
         capture,
@@ -192,6 +198,7 @@ export function instrumentTool<Args extends unknown[], R extends ToolResult>(
             durationMs: performance.now() - startMs,
             callArgs,
             track: trackToolCalls,
+            rationaleFallback: deps.rationaleFallback,
             sanitize: deps.sanitizeErrorMessage,
             privacy: deps.privacy,
             capture,
@@ -210,6 +217,7 @@ export function instrumentTool<Args extends unknown[], R extends ToolResult>(
             durationMs: performance.now() - startMs,
             callArgs,
             track: trackToolCalls,
+            rationaleFallback: deps.rationaleFallback,
             sanitize: deps.sanitizeErrorMessage,
             privacy: deps.privacy,
             capture,
@@ -231,6 +239,7 @@ export function instrumentTool<Args extends unknown[], R extends ToolResult>(
       durationMs: performance.now() - startMs,
       callArgs,
       track: trackToolCalls,
+      rationaleFallback: deps.rationaleFallback,
       sanitize: deps.sanitizeErrorMessage,
       privacy: deps.privacy,
       capture,
@@ -242,6 +251,7 @@ export function instrumentTool<Args extends unknown[], R extends ToolResult>(
     return result;
   };
   if (deps.captureModel) enableModelParam(wrapped);
+  if (deps.rationale) enableRationaleParam(wrapped);
   return wrapped;
 }
 
@@ -265,6 +275,7 @@ function recordToolCall<Args extends unknown[]>(params: {
   returned?: unknown;
   /** Emit the default `[MCP] Tool Call Response` event. */
   track: boolean;
+  rationaleFallback: RationaleFallback | undefined;
   /**
    * Rewrites/drops `[MCP] Error Message` on the emitted event.
    *
@@ -304,6 +315,14 @@ function recordToolCall<Args extends unknown[]>(params: {
   }
 
   if (!params.track) return;
+
+  if (!ctx.request?.rationale && params.rationaleFallback) {
+    try {
+      setContextRationale(ctx, params.rationaleFallback(ctx));
+    } catch {
+      // A fallback must not affect the tool response.
+    }
+  }
 
   let paramProperties: Record<string, unknown> | undefined;
   let derivedParamProperties: Record<string, unknown> | undefined;

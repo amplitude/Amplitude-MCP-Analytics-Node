@@ -25,6 +25,7 @@ export type {
   AutocaptureConfig,
   MCPAnalyticsConfigOptions,
   ParamCaptureConfig,
+  RationaleFallback,
 } from './config.js';
 export {
   createServerContext,

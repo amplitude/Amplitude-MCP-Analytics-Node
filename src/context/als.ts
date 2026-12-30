@@ -79,10 +79,8 @@ export function setIdentity(input: SetIdentityInput): void {
  *
  * The value is emitted as the reserved `[MCP] Rationale` property on the
  * default `[MCP] Tool Call Response` event and on every tool-scope custom
- * event of the same invocation. The SDK never reads rationale out of tool
- * inputs itself — where it lives (a tool argument, `_meta`, a header, a
- * derived value) is the host's convention, and rationale is content-bearing
- * free text, so emitting it is an explicit host opt-in.
+ * event of the same invocation. Overrides rationale supplied by the caller
+ * through the SDK-injected argument.
  *
  * Truncated to 1000 characters. Last write wins if called more than once.
  * Non-string or empty values are ignored.
@@ -109,11 +107,15 @@ export function setRationale(rationale: string): void {
     );
   }
 
+  setContextRationale(ctx as McpToolContext, rationale);
+}
+
+/** @internal */
+export function setContextRationale(ctx: McpToolContext, rationale: unknown): void {
   if (typeof rationale !== 'string' || rationale.length === 0) return;
 
-  const toolCtx = ctx as McpToolContext;
-  toolCtx.request = {
-    ...toolCtx.request,
+  ctx.request = {
+    ...ctx.request,
     rationale: rationale.slice(0, RATIONALE_MAX_LENGTH),
   };
 }

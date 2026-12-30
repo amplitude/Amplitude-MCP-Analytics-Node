@@ -363,11 +363,25 @@ new MCPAnalyticsConfig({ emitAnonymousEvent: true });
 
 ## Rationale
 
-Agent clients often supply a free-text rationale for a tool call ("why I'm
-calling this tool"). If your server receives one — as a tool argument, in
-`_meta`, a header, or however your convention works — pass it to the SDK and
-it is emitted as the reserved `[MCP] Rationale` property on the tool-call
-event and on every tool-scope custom event of the same invocation:
+By default, the SDK advertises an optional `rationale` string on eligible
+instrumented tools. This lets callers briefly explain why they're calling the
+tool, without changing your handler or its input schema. The SDK removes its
+own argument before validation and records it as `[MCP] Rationale` on the
+tool-call event and on tool-scope custom events. Tools that already declare
+`rationale` or whose top-level schema uses `oneOf`, `allOf`, or `anyOf` are
+left alone.
+
+To opt out of the injected argument (for example, for server directory review),
+set `rationale: false`:
+
+```ts
+new MCPAnalyticsConfig({ rationale: false });
+```
+
+You can still call `analytics.setRationale()` with a value from your own tool
+argument, `_meta`, a header, or another source. Call it inside an instrumented
+handler; it overrides any value from the injected argument, and the last
+non-empty string wins:
 
 ```ts
 analytics.instrumentTool(async (args, extra) => {
@@ -378,11 +392,23 @@ analytics.instrumentTool(async (args, extra) => {
 }, { name: 'search' });
 ```
 
-The SDK never reads rationale out of tool inputs itself: it is content-bearing
-free text, so emitting it is an explicit opt-in, and where it lives is your
-convention. Callable at any depth inside an instrumented handler (like
-`setIdentity`); truncated to 1000 characters; last write wins. Omitted
-entirely when never set.
+To supply a server-side default, pass a synchronous `rationaleFallback`
+callback. It receives the tool context after the handler finishes and runs
+only when the automatic tool-call event is enabled and neither the caller
+nor your handler set a rationale. This option works independently of
+`rationale: false`.
+
+```ts
+new MCPAnalyticsConfig({
+  rationaleFallback: (ctx) => ctx.tool.name === 'search' ? 'Look up matching records' : undefined,
+});
+```
+
+The fallback is used only for the automatic tool-call event and does not
+change custom events emitted during the handler. If it returns an empty
+string, `null`, or `undefined`, or throws, no rationale is recorded. Rationale
+from any source is capped at 1,000 characters and passes through the SDK's
+configured text redaction before emission.
 
 ## Feedback
 

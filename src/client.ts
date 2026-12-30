@@ -25,6 +25,7 @@ import {
   type ToolResult,
 } from './core/mcp.js';
 import { installModelToolParam } from './core/model-tool-param.js';
+import { installRationaleToolParam } from './core/rationale-tool-param.js';
 import { byteSize } from './core/serialize.js';
 import {
   currentServerScope,
@@ -328,10 +329,10 @@ export class AmplitudeMCPAnalytics {
    * `[MCP] Rationale` property on the default `[MCP] Tool Call Response`
    * event and on every tool-scope custom event of the same invocation.
    *
-   * The SDK never reads rationale out of tool inputs itself — where it lives
-   * (a tool argument, `_meta`, a header, a derived value) is your convention,
-   * and rationale is content-bearing free text, so emitting it is an explicit
-   * opt-in. Truncated to 1000 characters; last write wins.
+   * Overrides any rationale supplied by the caller through the SDK-injected
+   * argument. Use it to record rationale from your own tool argument,
+   * `_meta`, a header, or a derived value. Truncated to 1000 characters;
+   * last write wins.
    *
    * @example
    * ```typescript
@@ -527,6 +528,8 @@ export class AmplitudeMCPAnalytics {
         },
         trackToolCalls: this.config.autocapture.toolCalls,
         captureModel: this.config.captureModel,
+        rationale: this.config.rationale,
+        rationaleFallback: this.config.rationaleFallback,
         sanitizeErrorMessage: this.config.sanitizeErrorMessage,
         privacy: this._privacy,
         captureParamShape: this.config.paramCapture.shape,
@@ -862,6 +865,7 @@ export class AmplitudeMCPAnalytics {
       }
 
       if (this.config.captureModel) installModelToolParam(boundServer, lowLevelServer);
+      if (this.config.rationale) installRationaleToolParam(boundServer, lowLevelServer);
 
       // Run every request this server dispatches inside its scope's ALS
       // frame, so instrumented tools resolve THIS binding even when many

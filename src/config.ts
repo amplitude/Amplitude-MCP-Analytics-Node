@@ -1,3 +1,4 @@
+import type { McpToolContext } from './context/types.js';
 import { PrivacyConfig } from './core/privacy.js';
 
 /** Per-family toggles for the SDK's auto-captured (default) events — the events
@@ -57,6 +58,9 @@ export interface AutocaptureConfig {
  */
 export type ErrorMessageSanitizer = (message: string) => string | null;
 
+/** Provide a rationale for the default tool-call event when none was supplied. */
+export type RationaleFallback = (ctx: McpToolContext) => string | null | undefined;
+
 /** Default keys omitted from parameter capture for every tool. */
 export const DEFAULT_PARAM_NEVER_KEYS: readonly string[] = [
   'rationale',
@@ -113,6 +117,10 @@ export interface MCPAnalyticsConfigOptions {
   emitAnonymousEvent?: boolean;
   /** Advertise an optional `llm_model` argument on instrumented tools. @default true */
   captureModel?: boolean;
+  /** Advertise an optional analytics-only `rationale` argument on eligible instrumented tools. @default true */
+  rationale?: boolean;
+  /** Supply a rationale when neither the caller nor the handler set one. Errors are ignored. */
+  rationaleFallback?: RationaleFallback;
   /**
    * Rewrite or drop `[MCP] Error Message` before it is emitted. Left undefined,
    * the message is sent as-is (the v0 default).
@@ -210,6 +218,8 @@ export class MCPAnalyticsConfig {
   /** Emit events for the fully anonymous, tenant-less floor. @see MCPAnalyticsConfigOptions.emitAnonymousEvent */
   readonly emitAnonymousEvent: boolean;
   readonly captureModel: boolean;
+  readonly rationale: boolean;
+  readonly rationaleFallback?: RationaleFallback;
   /** Rewrites/drops `[MCP] Error Message`, when supplied. @see ErrorMessageSanitizer */
   readonly sanitizeErrorMessage?: ErrorMessageSanitizer;
   /** Built-in PII patterns on free-form event content. @default true */
@@ -232,6 +242,10 @@ export class MCPAnalyticsConfig {
     this.autocapture = resolveAutocapture(options.autocapture);
     this.emitAnonymousEvent = options.emitAnonymousEvent ?? false;
     this.captureModel = options.captureModel ?? true;
+    this.rationale = options.rationale ?? true;
+    if (typeof options.rationaleFallback === 'function') {
+      this.rationaleFallback = options.rationaleFallback;
+    }
     if (typeof options.sanitizeErrorMessage === 'function') {
       this.sanitizeErrorMessage = options.sanitizeErrorMessage;
     }
