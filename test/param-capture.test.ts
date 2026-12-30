@@ -284,7 +284,7 @@ describe('Tier 2 derived parameter metadata', () => {
     });
   });
 
-  it('drops unsafe values, keys, and non-scalars', () => {
+  it('redacts and caps derived values while still omitting excluded and unsafe keys', () => {
     const result = capture(
       {},
       {
@@ -297,16 +297,47 @@ describe('Tier 2 derived parameter metadata', () => {
               doubleQuote: 'say "hello"',
               singleQuote: "say 'hello'",
               tooLong: 'x'.repeat(257),
-              object: { unsafe: true },
+              object: { unsafe: true, apiKey: 'opaque', list: ['nested@example.com', 'y'.repeat(300)] },
               excluded: true,
               ['x'.repeat(65)]: true,
               safe: 'ok',
-            }) as unknown as Record<string, string | number | boolean>,
+            }),
         },
       },
     );
 
-    expect(result.tier2).toEqual({ '[MCP] Param: safe': 'ok' });
+    expect(result.tier2).toEqual({
+      '[MCP] Param: doubleQuote': 'say "hello"',
+      '[MCP] Param: email': '[email]',
+      '[MCP] Param: newline': 'hello\nworld',
+      '[MCP] Param: object': { unsafe: true, apiKey: '[REDACTED]', list: ['[email]', `${'y'.repeat(255)}…`] },
+      '[MCP] Param: safe': 'ok',
+      '[MCP] Param: singleQuote': "say 'hello'",
+      '[MCP] Param: tooLong': `${'x'.repeat(255)}…`,
+    });
+  });
+
+  it('skips unsupported values and circular references without losing supported facts', () => {
+    const circular: Record<string, unknown> = { kept: true };
+    circular.self = circular;
+    const result = capture({}, {
+      policy: {
+        never: [],
+        derive: () => ({
+          circular, date: new Date(0), fn: () => 1, symbol: Symbol('test'),
+          list: [null, undefined, 1, Infinity], emptyList: [], emptyObject: {},
+          emptyString: '', nil: null, missing: undefined, password: 'opaque',
+        }),
+      },
+    });
+    expect(result.tier2).toEqual({
+      '[MCP] Param: circular': { kept: true },
+      '[MCP] Param: emptyList': [],
+      '[MCP] Param: emptyObject': {},
+      '[MCP] Param: emptyString': '',
+      '[MCP] Param: list': [1],
+      '[MCP] Param: password': '[REDACTED]',
+    });
   });
 
   it('drops NaN and Infinity derived numbers', () => {

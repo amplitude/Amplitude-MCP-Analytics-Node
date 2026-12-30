@@ -121,7 +121,7 @@ export interface MCPAnalyticsConfigOptions {
    */
   sanitizeErrorMessage?: ErrorMessageSanitizer;
   /**
-   * Apply the built-in PII patterns (email, phone, SSN, credit card, IPv4/IPv6)
+   * Apply built-in PII and credential redaction (including sensitive-key masking)
    * to free-form event content: `extra`, properties passed to `trackServerEvent`
    * / `trackToolEvent`, `[MCP] Rationale`, `[MCP] Error Message`, and derived
    * `[MCP] Param:` values. `[MCP] Error Message Normalized` is derived from the

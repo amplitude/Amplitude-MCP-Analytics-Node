@@ -4,7 +4,8 @@
  * Dimension keys (everything in {@link EVENT_PROPERTY_KEYS} except rationale,
  * error messages, and feedback comments) pass through unchanged so attribution stays intact.
  * Every other value — `extra`, caller properties, `[MCP] Rationale`,
- * `[MCP] Error Message`, `[MCP] Feedback Comment` and `[MCP] Param:` derived strings — is redacted.
+ * `[MCP] Error Message` and `[MCP] Feedback Comment` — is redacted here.
+ * Captured `[MCP] Param:` values were already redacted before truncation.
  * `[MCP] Error Message Normalized` is derived only from the redacted, capped message.
  *
  * @internal
@@ -55,11 +56,14 @@ const DIMENSION_KEYS = new Set<string>(
 export function redactFreeformProperties(
   properties: Record<string, unknown>,
   privacy: PrivacyConfig,
+  redactedDerivedParams?: Record<string, unknown>,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(properties)) {
     if (key === EVENT_PROPERTY_KEYS.errorMessageNormalized) continue;
-    const redacted = DIMENSION_KEYS.has(key) ? value : privacy.redactValue(value);
+    const redacted = DIMENSION_KEYS.has(key) || (redactedDerivedParams && Object.hasOwn(redactedDerivedParams, key))
+      ? value
+      : privacy.redactProperty(key, value);
     if (key === EVENT_PROPERTY_KEYS.feedbackComment && typeof redacted === 'string') {
       const comment = redacted.slice(0, FEEDBACK_COMMENT_MAX);
       if (comment.trim().length === 0) continue;

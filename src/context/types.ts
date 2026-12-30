@@ -206,10 +206,10 @@ export interface ToolParamCapture {
    * not high-cardinality ids such as `userId` / `chartId`.
    */
   routeKey?: string;
-  /** Project parameters into bounded, chartable scalar facts. */
+  /** Project parameters into redacted facts (strings, finite numbers, booleans, plain objects, or arrays). */
   derive?: (
     params: Record<string, unknown>,
-  ) => Record<string, string | number | boolean>;
+  ) => Record<string, unknown>;
   /**
    * Keys excluded from parameter capture for this tool — both input keys on
    * the shape/keys list and derived `[MCP] Param: <key>` fact names.

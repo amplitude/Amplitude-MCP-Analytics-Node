@@ -306,6 +306,7 @@ function recordToolCall<Args extends unknown[]>(params: {
   if (!params.track) return;
 
   let paramProperties: Record<string, unknown> | undefined;
+  let derivedParamProperties: Record<string, unknown> | undefined;
   const toolArgs = callArgs.length > 1 ? callArgs[0] : undefined;
   if (
     !params.captureDisabled &&
@@ -321,9 +322,11 @@ function recordToolCall<Args extends unknown[]>(params: {
           policy: params.capture,
           logger: params.logger,
           toolName: ctx.tool.name,
+          privacy: params.privacy,
         },
       );
-      paramProperties = { ...captured.tier1, ...captured.tier2 };
+      paramProperties = captured.tier1;
+      derivedParamProperties = captured.tier2;
     } catch {
       params.logger.debug(
         `AmplitudeMCPAnalytics: parameter capture for '${ctx.tool.name}' failed; parameter properties were omitted.`,
@@ -341,6 +344,7 @@ function recordToolCall<Args extends unknown[]>(params: {
       requestSizeBytes: byteSize(callArgs.length > 1 ? callArgs[0] : undefined),
       responseSizeBytes: 'returned' in params ? byteSize(params.returned) : undefined,
       paramProperties,
+      derivedParamProperties,
     },
     params.sanitize,
     params.privacy,

@@ -37,6 +37,8 @@
 //     exemption, which otherwise treats the payload as a relative path.
 //   - `Date` values pass through `redactValue` unchanged. Walking them as
 //     objects yields `{}` because a Date has no enumerable properties.
+//   - Structured redaction masks sensitive fields, detects credential formats,
+//     checks for base64 images before and after text rules, and can cap string leaves.
 //   - Logger prefix inherited from the re-labelled src/utils/logger.ts.
 
 import crypto from 'node:crypto';
@@ -47,6 +49,62 @@ import { getLogger } from '../utils/logger.js';
 export const REDACTED_IMAGE_PLACEHOLDER = '[base64 image redacted]';
 /** Replaces a value when custom redaction fails. @internal */
 export const REDACTED_CONTENT_PLACEHOLDER = '[content redacted]';
+const REDACTED = '[REDACTED]';
+
+const SENSITIVE_KEY_WORDS = new Set(['authorization', 'secret', 'password', 'apikey', 'cookie']);
+const TOKEN_COUNT_PREFIXES = new Set([
+  'input', 'output', 'max', 'min', 'total', 'prompt', 'completion', 'cached', 'reasoning', 'num', 'count',
+]);
+const TOKEN_COUNT_SUFFIXES = new Set(['count', 'counts', 'usage', 'used', 'limit', 'budget', 'total']);
+
+function isSensitiveKey(key: string): boolean {
+  const words = key
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/);
+  return words.some((word, index) =>
+    SENSITIVE_KEY_WORDS.has(word) ||
+    word === 'api' && words[index + 1] === 'key' ||
+    (word === 'token' || word === 'tokens') &&
+      !TOKEN_COUNT_PREFIXES.has(words[index - 1] ?? '') &&
+      !TOKEN_COUNT_SUFFIXES.has(words[index + 1] ?? ''),
+  );
+}
+
+const PEM_MARKER_RE = /-----(BEGIN|END) [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/g;
+const URL_CREDENTIALS_RE = /(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/)[^\s/?#"'<>]+@/g;
+// Long token bodies use a single character run; the prefix cannot restart
+// inside that run. Fixed-width formats have explicit length bounds.
+const CREDENTIAL_PATTERNS = [
+  /(?<![A-Za-z0-9_-])(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g,
+  /(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|npm_[A-Za-z0-9]{30,})/g,
+  /(?<![A-Za-z0-9_-])glpat-[A-Za-z0-9_-]{20,}/g,
+  /(?<![A-Za-z0-9-])(?:xox[abposr]|xapp)-[A-Za-z0-9-]{10,}/g,
+  /\bAIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  /(?<![A-Za-z0-9_.-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g,
+  /\bBearer[ \t]+[A-Za-z0-9._~+/=-]+/gi,
+  /\b[Bb][Aa][Ss][Ii][Cc][ \t]+(?=[A-Za-z0-9+/][a-z]*[A-Z0-9+/=])[A-Za-z0-9+/]{8,}={0,2}/g,
+];
+
+function redactPemBlocks(text: string): string {
+  const parts: string[] = [];
+  let cursor = 0;
+  let inBlock = false;
+  for (const marker of text.matchAll(PEM_MARKER_RE)) {
+    if (marker[1] === 'BEGIN' && !inBlock) {
+      parts.push(text.slice(cursor, marker.index), REDACTED);
+      inBlock = true;
+    } else if (marker[1] === 'END' && inBlock) {
+      cursor = marker.index + marker[0].length;
+      inBlock = false;
+    }
+  }
+  if (parts.length === 0) return text;
+  if (!inBlock) parts.push(text.slice(cursor));
+  return parts.join('');
+}
 
 // Email: every quantifier is bounded and a match may only start where the
 // preceding character can't belong to a local part, so matching is linear
@@ -166,8 +224,9 @@ export function redactPiiPatterns(text: unknown): string {
   if (typeof text !== 'string') {
     return text as string;
   }
-  let result = text;
+  let result = redactPemBlocks(text).replace(URL_CREDENTIALS_RE, `$1${REDACTED}@`);
   result = result.replace(EMAIL_RE, '[email]');
+  for (const pattern of CREDENTIAL_PATTERNS) result = result.replace(pattern, REDACTED);
   result = result.replace(CREDIT_CARD_RE, redactCreditCardCandidate);
   // International before the domestic pattern, so `+1 (415) 555-2671` is one
   // token instead of a leftover `+1` plus a domestic match.
@@ -322,28 +381,43 @@ export class PrivacyConfig {
    * are rebuilt; other primitives pass through unchanged. Object keys are not
    * rewritten.
    */
-  redactValue(value: unknown): unknown {
+  redactValue(value: unknown, options?: { maxStringLength?: number }): unknown {
     if (typeof value === 'string') {
-      return redactBase64Content(this.redactText(value));
+      const redacted = isBase64DataUrl(value) || isRawBase64(value)
+        ? REDACTED_IMAGE_PLACEHOLDER
+        : this.redactText(value);
+      const text = isBase64DataUrl(redacted) || isRawBase64(redacted)
+        ? REDACTED_IMAGE_PLACEHOLDER
+        : redacted;
+      const max = options?.maxStringLength;
+      if (max == null || text.length <= max) return text;
+      let end = max - 1;
+      if (end > 0) {
+        const lastUnit = text.charCodeAt(end - 1);
+        if (lastUnit >= 0xd800 && lastUnit <= 0xdbff) end--;
+      }
+      return `${text.slice(0, end)}…`;
     }
     // A Date has no enumerable properties, so the object walk below would
     // replace the timestamp with {}.
     if (value instanceof Date) return value;
 
     if (value != null && typeof value === 'object' && !Array.isArray(value)) {
-      const dict = value as Record<string, unknown>;
-      const sanitized: Record<string, unknown> = {};
-      for (const [key, v] of Object.entries(dict)) {
-        sanitized[key] = this.redactValue(v);
-      }
-      return sanitized;
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+        key,
+        this.redactProperty(key, item, options),
+      ]));
     }
 
     if (Array.isArray(value)) {
-      return value.map((item) => this.redactValue(item));
+      return value.map((item) => this.redactValue(item, options));
     }
 
     return value;
+  }
+
+  redactProperty(key: string, value: unknown, options?: { maxStringLength?: number }): unknown {
+    return this.redactPii && isSensitiveKey(key) ? REDACTED : this.redactValue(value, options);
   }
 
   private _applyCustomPatterns(text: string): string {
